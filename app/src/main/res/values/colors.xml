@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Align with Compose palette -->
-    <color name="purple_200">#D0BCFF</color>
-    <color name="purple_500">#6650A4</color>
-    <color name="purple_700">#4A3C88</color>
-    <color name="teal_200">#87DFD5</color>
-    <color name="teal_700">#5CBDB1</color>
+    <!-- Brand: the site's black/white header (fixed, no Material You); values-night inverts them -->
+    <color name="brand_primary">#FF000000</color>
+    <color name="brand_on_primary">#FFFFFFFF</color>
+    <color name="brand_secondary">#FF3D3D3D</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="splash_background">#FFFFFFFF</color>
+
+    <!-- App frame (top bar, tabs, drawer) -->
+    <color name="surface">#FFFFFFFF</color>
+    <color name="on_surface">#FF171717</color>
+    <color name="on_surface_variant">#FF666666</color>
+    <color name="divider">#FFE0E0E0</color>
+    <color name="search_field">#FFF0F0F0</color>
+    <color name="badge">#FFD93025</color>
+    <color name="offline_bar">#FF323232</color>
+    <color name="online_bar">#FF1E7E34</color>
+    <color name="offline_bar_action">#FF8AB4F8</color>
 </resources>

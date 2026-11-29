@@ -1,24 +1,41 @@
 package com.murari.careerpolitics.activities
 
 import android.app.Application
-import com.murari.careerpolitics.MyEventBusIndex
-import org.greenrobot.eventbus.EventBus
+import android.os.StrictMode
+import com.murari.careerpolitics.BuildConfig
 
 class StarterApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // No Material You (DynamicColors): the frame keeps the site's fixed black/white brand colours
+        if (BuildConfig.DEBUG) enableStrictMode()
+    }
 
-        // Properly configure the EventBus with index only once
-        EventBus.builder()
-            .addIndex(MyEventBusIndex())
-            .installDefaultEventBus()
+    /** Debug builds only: log disk/network work on the main thread and leaked resources. */
+    private fun enableStrictMode() {
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder()
+                .detectAll()
+                .penaltyLog()
+                .build()
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder()
+                .detectLeakedClosableObjects()
+                .detectLeakedRegistrationObjects()
+                .detectActivityLeaks()
+                .detectFileUriExposure()
+                .detectContentUriWithoutPermission()
+                .penaltyLog()
+                .build()
+        )
     }
 
     companion object {
         @JvmStatic
         var instance: StarterApplication? = null
-        private set
+            private set
     }
 }

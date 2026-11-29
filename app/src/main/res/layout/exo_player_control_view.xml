@@ -7,9 +7,13 @@
         android:layoutDirection="ltr"
         android:background="#CC000000"
         android:orientation="vertical"
-        tools:targetApi="28">
+        tools:ignore="UnusedResources"
+        tools:override="true">
+       <!-- Deliberately overrides Media3's exo_player_control_view; PlayerView inflates it by name,
+        which is why lint can't see it being used. Re-check after Media3 upgrades. -->
 
-    <LinearLayout
+
+<LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"

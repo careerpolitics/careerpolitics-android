@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home, Reading List, Post, Mock Exams, Jobs. Search, notifications and the account menu are in
+     the top bar. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_home"
+        android:icon="@drawable/ic_nav_home"
+        android:title="@string/nav_home" />
+    <item
+        android:id="@+id/nav_reading_list"
+        android:icon="@drawable/ic_nav_reading_list"
+        android:title="@string/nav_reading_list" />
+    <item
+        android:id="@+id/nav_post"
+        android:icon="@drawable/ic_nav_post"
+        android:title="@string/nav_post" />
+    <item
+        android:id="@+id/nav_mock_exams"
+        android:icon="@drawable/ic_nav_exams"
+        android:title="@string/nav_mock_exams" />
+    <item
+        android:id="@+id/nav_jobs"
+        android:icon="@drawable/ic_nav_jobs"
+        android:title="@string/nav_jobs" />
+</menu>

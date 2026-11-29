@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#FFFFFFFF</color>
+    <color name="brand_on_primary">#FF000000</color>
+    <color name="brand_secondary">#FFC7C7C7</color>
+    <color name="splash_background">#FF000000</color>
+
+    <color name="surface">#FF000000</color>
+    <color name="on_surface">#FFF5F5F5</color>
+    <color name="on_surface_variant">#FFA3A3A3</color>
+    <color name="divider">#FF2E2E2E</color>
+    <color name="search_field">#FF1F1F1F</color>
+    <color name="offline_bar">#FF303030</color>
+</resources>
