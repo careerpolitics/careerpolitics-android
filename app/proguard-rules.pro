@@ -24,13 +24,6 @@
     <methods>;
 }
 
-# Keep EventBus classes
--keepattributes *Annotation*
--keepclassmembers class * {
-    @org.greenrobot.eventbus.Subscribe <methods>;
-}
--keep enum org.greenrobot.eventbus.ThreadMode { *; }
-
 # Keep Media3 classes
 -keep class androidx.media3.** { *; }
 
@@ -38,16 +31,9 @@
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.gms.** { *; }
 
-# Keep WebView related classes
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
 
 # Keep custom WebView clients
 -keep class com.murari.careerpolitics.webclients.** { *; }
-
-# Keep audio service
--keep class com.murari.careerpolitics.media.AudioService { *; }
 
 # Keep network utilities
 -keep class com.murari.careerpolitics.util.network.** { *; }
@@ -132,27 +118,18 @@
 }
 
 # ============================================================================
-# Gson (JSON parsing)
+# OkHttp
 # ============================================================================
-# Keep generic signatures for Gson
--keepattributes Signature
-
-# Keep all model classes used with Gson
-# Add specific model classes here if you have them:
-# -keep class com.murari.careerpolitics.model.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
 
 # ============================================================================
 # Configuration Object - Keep for BuildConfig access
 # ============================================================================
 -keep class com.murari.careerpolitics.BuildConfig { *; }
 -keep class com.murari.careerpolitics.config.AppConfig { *; }
--keep class com.murari.careerpolitics.config.Environment { *; }
-
-# ============================================================================
-# Compose (if issues arise)
-# ============================================================================
--dontwarn androidx.compose.**
--keep class androidx.compose.** { *; }
 
 # ============================================================================
 # Additional Warnings to Ignore
