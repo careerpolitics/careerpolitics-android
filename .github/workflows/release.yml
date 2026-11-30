@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  # Manual runs must use a vX.Y.Z tag ("Use workflow from" → Tags): the version comes from it
   workflow_dispatch:
     inputs:
       track:
@@ -14,21 +15,31 @@ on:
         options: [internal, alpha, beta, production]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  JAVA_VERSION: '21'
+  JAVA_VERSION: '25'
   PACKAGE_NAME: com.murari.careerpolitics
+  GRADLE_OPTS: '-Dorg.gradle.daemon=false'
 
 jobs:
 
   build:
     name: Build signed release
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KEYSTORE_PATH: release-keystore.jks
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      # Google web OAuth client ID for native sign-in (a repository variable: client IDs aren't
+      # secret, they ship in every APK). build.gradle.kts only has a placeholder.
+      GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
     outputs:
       version-name: ${{ steps.version.outputs.name }}
       version-code: ${{ steps.version.outputs.code }}
@@ -45,7 +56,6 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -69,49 +79,56 @@ jobs:
           done
           if [ -n "$MISSING" ]; then
             echo "❌ Missing required secrets:$MISSING" >&2
-            echo "   See .github/CI-CD.md for setup instructions." >&2
+            echo "   See .github/RELEASE_SETUP.md for setup instructions." >&2
+            exit 1
+          fi
+          if [[ "$GOOGLE_WEB_CLIENT_ID" != *.apps.googleusercontent.com ]] || [[ "$GOOGLE_WEB_CLIENT_ID" == YOUR_* ]]; then
+            echo "❌ Repository variable GOOGLE_WEB_CLIENT_ID is missing or a placeholder (native Google sign-in would fail)." >&2
             exit 1
           fi
 
-      - name: Decode signing keystore and Firebase config
+      - name: Decode google-services.json
+        uses: ./.github/actions/decode-google-services
+        with:
+          encoded-json: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+
+      - name: Decode signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
-          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+        run: echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
 
-      - name: Extract version info
+      # The version comes from the tag: vX.Y.Z → versionName X.Y.Z, versionCode X*10000 + Y*100 + Z
+      # (computed again, and validated, in app/build.gradle.kts from APP_VERSION_NAME).
+      - name: Version from tag
         id: version
         run: |
-          NAME=$(grep 'versionName' app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)".*/\1/')
-          CODE=$(grep 'versionCode' app/build.gradle.kts | head -1 | sed 's/[^0-9]//g')
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo "❌ Releases build from a tag. Run Version Bump, or pick a vX.Y.Z tag under 'Use workflow from'." >&2
+            exit 1
+          fi
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "❌ Tag '$GITHUB_REF_NAME' is not vX.Y.Z" >&2
+            exit 1
+          fi
+          MAJOR=$((10#${BASH_REMATCH[1]})); MINOR=$((10#${BASH_REMATCH[2]})); PATCH=$((10#${BASH_REMATCH[3]}))
+          if [ "$MINOR" -gt 99 ] || [ "$PATCH" -gt 99 ]; then
+            echo "❌ Minor and patch must be 0-99 (versionCode = X*10000 + Y*100 + Z)" >&2
+            exit 1
+          fi
+          NAME="$MAJOR.$MINOR.$PATCH"
+          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          echo "APP_VERSION_NAME=$NAME" >> "$GITHUB_ENV"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "📌 Building v$NAME ($CODE)"
 
       - name: Run lint
-        env:
-          KEYSTORE_PATH: release-keystore.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew lintRelease
 
       - name: Run unit tests
-        env:
-          KEYSTORE_PATH: release-keystore.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew testReleaseUnitTest
 
       - name: Build signed release APK and AAB
-        env:
-          KEYSTORE_PATH: release-keystore.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease bundleRelease
 
       - name: Report artifact sizes
@@ -165,17 +182,27 @@ jobs:
   deploy:
     name: Deploy to Play Store
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: build
     environment: play-store
 
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # A tag goes to the internal track by default: test that exact build on a phone, then promote
+      # it to production in Play Console (no rebuild, no second versionCode). Set the repository
+      # variable TAG_RELEASE_TRACK (e.g. "production") to change this.
       - name: Determine target track
         id: track
+        env:
+          TAG_RELEASE_TRACK: ${{ vars.TAG_RELEASE_TRACK || 'internal' }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TRACK="${{ github.event.inputs.track }}"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TRACK="production"
+            TRACK="$TAG_RELEASE_TRACK"
           else
             TRACK="internal"
           fi
@@ -213,6 +240,35 @@ jobs:
           name: release-aab
           path: dist
 
+      - name: Download ProGuard mapping
+        uses: actions/download-artifact@v4
+        with:
+          name: release-mapping
+          path: mapping
+
+      # Users see these in the Play Store. Prefer the hand-written distribution/whatsnew/ files
+      # (one per language, e.g. whatsnew-en-US, max 500 chars); fall back to commit subjects.
+      - name: Generate Play Store release notes
+        run: |
+          mkdir -p whatsnew
+          if ls distribution/whatsnew/whatsnew-* >/dev/null 2>&1; then
+            cp distribution/whatsnew/whatsnew-* whatsnew/
+            echo "📝 Using distribution/whatsnew/"
+            exit 0
+          fi
+          # Previous tag before this commit (also right for manual runs from main)
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          if [ -z "$PREV_TAG" ]; then
+            LOG=$(git log --oneline --no-merges -5)
+          else
+            LOG=$(git log --oneline --no-merges "$PREV_TAG"..HEAD | grep -v 'chore: bump version' | head -10)
+          fi
+          {
+            echo "v${{ needs.build.outputs.version-name }}"
+            echo ""
+            echo "$LOG" | sed 's/^[a-f0-9]* /• /'
+          } | head -c 500 > whatsnew/whatsnew-en-US
+
       - name: Upload to Google Play
         uses: r0adkll/upload-google-play@v1
         with:
@@ -224,6 +280,8 @@ jobs:
           inAppUpdatePriority: 2
           releaseName: "v${{ needs.build.outputs.version-name }} (${{ needs.build.outputs.version-code }})"
           userFraction: ${{ steps.rollout.outputs.fraction || '' }}
+          mappingFile: mapping/mapping.txt
+          whatsNewDirectory: whatsnew
 
       - name: Cleanup service account key
         if: always()
@@ -232,8 +290,11 @@ jobs:
   github-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [build, deploy]
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -246,16 +307,13 @@ jobs:
           name: release-apk
           path: dist
 
-      - name: Download ProGuard mapping
-        uses: actions/download-artifact@v4
-        with:
-          name: release-mapping
-          path: dist
-
+      # The R8 mapping is not attached to the (possibly public) release: it de-obfuscates the app.
+      # It's kept as the workflow's release-mapping artifact (365 days), and Play + Crashlytics
+      # already have a copy.
       - name: Generate changelog
         id: changelog
         run: |
-          PREV_TAG=$(git tag --sort=-creatordate | grep '^v' | sed -n '2p')
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           if [ -z "$PREV_TAG" ]; then
             LOG=$(git log --oneline --no-merges -20)
           else
@@ -278,6 +336,5 @@ jobs:
           body_path: changelog.md
           files: |
             dist/app-release.apk
-            dist/mapping.txt
           draft: false
           prerelease: false

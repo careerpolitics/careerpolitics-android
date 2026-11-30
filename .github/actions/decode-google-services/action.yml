@@ -1,0 +1,24 @@
+name: Decode google-services.json
+description: Decodes google-services.json from base64 or creates a CI placeholder
+
+inputs:
+  encoded-json:
+    description: Base64-encoded google-services.json content
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if [ -z "$ENCODED_JSON" ]; then
+          echo "⚠️  google-services.json secret not set — using placeholder"
+          # Both application ids: debug builds use the ".debug" suffix, and the google-services
+          # plugin fails the build when the variant's package has no client entry
+          echo '{"project_info":{"project_number":"000","project_id":"placeholder"},"client":[{"client_info":{"mobilesdk_app_id":"1:000:android:000","android_client_info":{"package_name":"com.murari.careerpolitics"}},"api_key":[{"current_key":"placeholder"}]},{"client_info":{"mobilesdk_app_id":"1:000:android:001","android_client_info":{"package_name":"com.murari.careerpolitics.debug"}},"api_key":[{"current_key":"placeholder"}]}]}' > app/google-services.json
+        else
+          echo "$ENCODED_JSON" | base64 --decode > app/google-services.json
+        fi
+      env:
+        ENCODED_JSON: ${{ inputs.encoded-json }}
