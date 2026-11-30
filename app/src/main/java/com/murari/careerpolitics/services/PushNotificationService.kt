@@ -1,49 +1,97 @@
 package com.murari.careerpolitics.services
 
 import android.content.Context
-import android.util.Log
 import android.webkit.CookieManager
+import androidx.core.content.edit
 import com.google.firebase.messaging.FirebaseMessaging
 import com.murari.careerpolitics.config.AppConfig
 import com.murari.careerpolitics.util.Logger
 import com.murari.careerpolitics.util.network.ApiClient
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/**
+ * Registers / unregisters this install's FCM token with the platform
+ * (`POST` / `DELETE /users/devices/fcm_token`).
+ */
 object PushNotificationService {
 
     private const val TAG = "PushNotificationService"
-    private const val FCM_TOKEN_ENDPOINT = "/users/devices/fcm_token"
+    private const val FCM_TOKEN_PATH = "users/devices/fcm_token"
     private const val CONNECT_TIMEOUT = 10_000
     private const val READ_TIMEOUT = 10_000
     private const val MAX_RETRIES = 3
     private const val INITIAL_BACKOFF_MS = 1000L
 
+    // Which user + token pair the server last accepted, so page loads don't re-register
+    private const val PREFS = "push_prefs"
+    private const val KEY_REGISTERED_USER_ID = "registered_user_id"
+    private const val KEY_REGISTERED_TOKEN = "registered_token"
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // Page loads fire registration repeatedly; run one register/unregister at a time
+    private val mutex = Mutex()
+
     /**
-     * Entry point to register device FCM token with backend
+     * Registers the current FCM token for [userId] unless exactly that pair is already
+     * registered. Safe to call on every page load.
      */
-    fun registerFcmToken(context: Context) {
+    fun registerFcmToken(context: Context, userId: String) {
         serviceScope.launch {
-            try {
-                val cookies =
-                    CookieManager.getInstance().getCookie(AppConfig.baseUrl)
+            mutex.withLock {
+                try {
+                    val token = fetchFcmToken()
+                    val prefs = prefs(context)
+                    if (prefs.getString(KEY_REGISTERED_USER_ID, null) == userId &&
+                        prefs.getString(KEY_REGISTERED_TOKEN, null) == token
+                    ) {
+                        return@withLock
+                    }
 
-                if (cookies.isNullOrBlank() ||
-                    !cookies.contains(AppConfig.SESSION_COOKIE_NAME)
-                ) {
-                    Log.d(TAG, "User not authenticated, skipping FCM registration")
-                    return@launch
+                    val cookies = CookieManager.getInstance().getCookie(AppConfig.baseUrl)
+                    if (cookies.isNullOrBlank()) {
+                        Logger.d(TAG, "No session cookies, skipping FCM registration")
+                        return@withLock
+                    }
+
+                    sendTokenWithRetry(token, cookies)
+                    prefs.edit {
+                        putString(KEY_REGISTERED_USER_ID, userId)
+                        putString(KEY_REGISTERED_TOKEN, token)
+                    }
+                } catch (e: Exception) {
+                    Logger.e(TAG, "Failed to register FCM token", e)
                 }
+            }
+        }
+    }
 
-                val token = fetchFcmToken()
-                Log.d(TAG, "FCM token obtained: ${token.take(20)}…")
-
-                sendTokenWithRetry(token, cookies)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to register FCM token", e)
+    /**
+     * Removes this install's token from the server after the user signs out. Unauthenticated by
+     * design (the web session is already gone); the token itself identifies the device.
+     */
+    fun unregisterDevice(context: Context) {
+        serviceScope.launch {
+            mutex.withLock {
+                try {
+                    val token = fetchFcmToken()
+                    val response = ApiClient.delete(
+                        url = AppConfig.url(FCM_TOKEN_PATH),
+                        body = JSONObject().put("fcm_token", token)
+                    )
+                    Logger.d(TAG, "Device unregistration response: ${response.code}")
+                } catch (e: Exception) {
+                    // If this fails (e.g. offline) the token moves to whoever signs in next
+                    Logger.e(TAG, "Error unregistering device", e)
+                } finally {
+                    // Forget the registration either way so the next sign-in registers again
+                    prefs(context).edit { clear() }
+                }
             }
         }
     }
@@ -54,12 +102,8 @@ object PushNotificationService {
     private suspend fun fetchFcmToken(): String =
         suspendCancellableCoroutine { continuation ->
             FirebaseMessaging.getInstance().token
-                .addOnSuccessListener { token ->
-                    continuation.resume(token) { cause, _, _ -> }
-                }
-                .addOnFailureListener { exception ->
-                    continuation.resumeWithException(exception)
-                }
+                .addOnSuccessListener { token -> continuation.resume(token) }
+                .addOnFailureListener { exception -> continuation.resumeWithException(exception) }
         }
 
     /**
@@ -75,10 +119,10 @@ object PushNotificationService {
             } catch (e: Exception) {
                 attempt++
                 if (attempt >= MAX_RETRIES) {
-                    Log.e(TAG, "FCM registration failed after $MAX_RETRIES attempts", e)
+                    Logger.e(TAG, "FCM registration failed after $MAX_RETRIES attempts", e)
                     throw e
                 }
-                Log.w(TAG, "FCM registration attempt $attempt failed, retrying in ${backoff}ms")
+                Logger.w(TAG, "FCM registration attempt $attempt failed, retrying in ${backoff}ms")
                 delay(backoff)
                 backoff *= 2
             }
@@ -96,7 +140,7 @@ object PushNotificationService {
         }
 
         val response = ApiClient.post(
-            url = "${AppConfig.baseUrl}$FCM_TOKEN_ENDPOINT",
+            url = AppConfig.url(FCM_TOKEN_PATH),
             body = payload,
             cookies = cookies,
             connectTimeout = CONNECT_TIMEOUT,
@@ -104,96 +148,11 @@ object PushNotificationService {
         )
 
         if (response.isSuccess) {
-            Log.d(TAG, "FCM token registered successfully")
-            try {
-                val deviceId = JSONObject(response.body).optInt("device_id", -1)
-                if (deviceId > 0) saveDeviceId(deviceId)
-            } catch (_: Exception) { }
+            Logger.d(TAG, "FCM token registered successfully")
         } else {
             throw java.io.IOException("FCM registration failed: HTTP ${response.code}")
         }
     }
 
-    /**
-     * Persist a pending FCM token when it refreshes while user is logged out.
-     * Will be picked up on next registerFcmToken call.
-     */
-    fun savePendingToken(context: Context, token: String) {
-        context.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
-            .edit().putString("pending_fcm_token", token).apply()
-    }
-
-    private fun saveDeviceId(deviceId: Int) {
-        try {
-            val context = com.murari.careerpolitics.activities.StarterApplication.instance
-            context?.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
-                ?.edit()?.putInt("device_id", deviceId)?.apply()
-        } catch (_: Exception) { }
-    }
-
-    /**
-     * Mark a notification as read on the backend (fire-and-forget)
-     */
-    fun markNotificationRead(context: Context, notificationId: String) {
-        serviceScope.launch {
-            try {
-                val cookies = CookieManager.getInstance().getCookie(AppConfig.baseUrl).orEmpty()
-                if (cookies.isBlank()) return@launch
-
-                val payload = JSONObject().apply {
-                    put("ids", org.json.JSONArray().apply { put(notificationId) })
-                }
-
-                val response = ApiClient.post(
-                    url = "${AppConfig.baseUrl}/notifications/mark_read",
-                    body = payload,
-                    cookies = cookies,
-                    connectTimeout = CONNECT_TIMEOUT,
-                    readTimeout = READ_TIMEOUT
-                )
-                Log.d(TAG, "Mark read response: ${response.code}")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error marking notification as read", e)
-            }
-        }
-    }
-
-    /**
-     * Unregister the device token when user logs out
-     */
-    fun unregisterDevice(
-        context: Context,
-        userId: String?,
-        token: String?
-    ) {
-        val prefs = context.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
-        val deviceId = prefs.getInt("device_id", -1)
-
-        if (deviceId < 0) {
-            Logger.w(TAG, "Cannot unregister device: no stored device_id")
-            return
-        }
-
-        serviceScope.launch {
-            try {
-                val cookies = CookieManager.getInstance().getCookie(AppConfig.baseUrl).orEmpty()
-                val payload = JSONObject().apply {
-                    put("token", token.orEmpty())
-                    put("platform", "android")
-                    put("app_bundle", context.packageName)
-                }
-
-                val response = ApiClient.delete(
-                    url = "${AppConfig.baseUrl}/users/devices/$deviceId",
-                    body = payload,
-                    cookies = cookies
-                )
-
-                Logger.d(TAG, "Device unregistration response: ${response.code}")
-                prefs.edit().remove("device_id").apply()
-            } catch (e: Exception) {
-                Logger.e(TAG, "Error unregistering device", e)
-            }
-        }
-    }
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

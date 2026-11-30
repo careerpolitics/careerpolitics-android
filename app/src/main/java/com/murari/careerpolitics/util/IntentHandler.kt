@@ -34,11 +34,28 @@ object IntentHandler {
     }
 
     /**
-     * Handle a push-notification click intent.
-     * Loads the notification URL, marks the notification as read, and cleans up extras.
+     * "Share to CareerPolitics" from another app: opens the editor prefilled with the shared text.
+     * @return `true` if the intent was a text share.
      */
-    fun handleNotification(intent: Intent?, webView: WebView) {
-        if (intent == null) return
+    fun handleShare(intent: Intent?, webView: WebView): Boolean {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return false
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } ?: return false
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+
+        Logger.d(LOG_TAG, "Opening editor for shared text")
+        webView.loadUrl(SharePrefill.newPostUrl(subject, text))
+        // Handled once: don't reopen the editor when the intent is re-delivered
+        intent.action = Intent.ACTION_MAIN
+        return true
+    }
+
+    /**
+     * Handle a push-notification click intent.
+     * Loads the notification URL and cleans up the extras.
+     * @return `true` if a notification URL was loaded.
+     */
+    fun handleNotification(intent: Intent?, webView: WebView): Boolean {
+        if (intent == null) return false
 
         try {
             val url = intent.getStringExtra("url")
@@ -47,7 +64,7 @@ object IntentHandler {
 
             if (url.isNullOrBlank()) {
                 Logger.d(LOG_TAG, "Notification intent without URL, ignoring")
-                return
+                return false
             }
 
             webView.loadUrl(url)
@@ -56,7 +73,7 @@ object IntentHandler {
             intent.getStringExtra("notification_id")?.let { id ->
                 PushNotificationService.markNotificationRead(webView.context, id)
             }
-
+            webView.loadUrl(url)
             Logger.d(
                 LOG_TAG,
                 "Notification clicked: type=$notificationType, action=$actionType, url=$url"
@@ -64,9 +81,11 @@ object IntentHandler {
 
             intent.removeExtra("url")
             intent.removeExtra("notification_type")
-            intent.removeExtra("notification_id")
+            intent.removeExtra("action")
+            return true
         } catch (e: Exception) {
             Logger.e(LOG_TAG, "Failed to handle notification intent", e)
+            return false
         }
     }
 }

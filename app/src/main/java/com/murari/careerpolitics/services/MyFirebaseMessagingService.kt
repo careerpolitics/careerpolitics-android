@@ -1,7 +1,6 @@
 package com.murari.careerpolitics.services
 
-import android.app.PendingIntent
-import android.content.Intent
+import com.murari.careerpolitics.util.UserSession
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -43,10 +42,10 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         Log.d(TAG, "FCM token refreshed")
 
-        // Persist pending token so it gets registered on next login.
-        PushNotificationService.savePendingToken(applicationContext, token)
-        // Attempt registration now (will no-op if user isn't authenticated)
-        PushNotificationService.registerFcmToken(applicationContext)
+        // Register the new token now if someone is signed in; otherwise the next sign-in does
+        UserSession.userId(applicationContext)?.let { userId ->
+            PushNotificationService.registerFcmToken(applicationContext, userId)
+        }
     }
 
     /**

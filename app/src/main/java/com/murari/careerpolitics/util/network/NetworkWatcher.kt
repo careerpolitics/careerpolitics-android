@@ -6,11 +6,15 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.murari.careerpolitics.events.NetworkStatusEvent
-import org.greenrobot.eventbus.EventBus
+import com.murari.careerpolitics.util.AppEventBus
 
 /**
  * Modern network watcher using ConnectivityManager.NetworkCallback.
  * Replaces the deprecated CONNECTIVITY_CHANGE BroadcastReceiver.
+ *
+ * BACK_ONLINE is only reported once a network is **validated** — the same rule as
+ * [NetworkUtils.isOnline]. Reporting on `onAvailable` (which also fires right after registering,
+ * for unvalidated networks) made the offline page retry in a tight loop on captive portals.
  */
 class NetworkWatcher(private val context: Context) {
 
@@ -18,12 +22,20 @@ class NetworkWatcher(private val context: Context) {
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            EventBus.getDefault().post(NetworkStatusEvent(NetworkStatus.BACK_ONLINE))
+        private var reportedOnline = false
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (!reportedOnline && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                reportedOnline = true
+                AppEventBus.post(NetworkStatusEvent(NetworkStatus.BACK_ONLINE))
+            }
         }
 
         override fun onLost(network: Network) {
-            EventBus.getDefault().post(NetworkStatusEvent(NetworkStatus.OFFLINE))
+            if (NetworkUtils.isOffline(context)) {
+                reportedOnline = false
+                AppEventBus.post(NetworkStatusEvent(NetworkStatus.OFFLINE))
+            }
         }
     }
 

@@ -1,9 +1,11 @@
 package com.murari.careerpolitics.services
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.murari.careerpolitics.R
+import com.murari.careerpolitics.config.AppConfig
 
 class NotificationGroupManager(
     private val context: Context,
@@ -14,13 +16,11 @@ class NotificationGroupManager(
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }
 
-    private val groupCounts = mutableMapOf<String, Int>()
-
     /**
      * Show notification with automatic grouping
      */
     fun showNotification(data: NotificationData, notificationId: Int) {
-        val builder = builderFactory.createBuilder(data)
+        val builder = builderFactory.createBuilder(data, notificationId)
 
         val groupKey = data.groupKey
         if (groupKey.isNullOrBlank()) {
@@ -31,8 +31,9 @@ class NotificationGroupManager(
         builder.setGroup(groupKey)
         builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
 
-        val count = groupCounts.getOrDefault(groupKey, 0) + 1
-        groupCounts[groupKey] = count
+        // Count what's actually showing: the FCM service is short-lived, so in-memory counts
+        // reset between messages. +1 for the notification about to be posted.
+        val count = activeChildCount(groupKey) + 1
 
         notificationManager.notify(notificationId, builder.build())
 
@@ -40,6 +41,13 @@ class NotificationGroupManager(
             showGroupSummary(groupKey, count, data)
         }
     }
+
+    private fun activeChildCount(groupKey: String): Int =
+        notificationManager.activeNotifications.count { statusBarNotification ->
+            val notification = statusBarNotification.notification
+            notification.group == groupKey &&
+                    notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+        }
 
     /**
      * Create and show group summary notification
@@ -58,6 +66,8 @@ class NotificationGroupManager(
                 else -> "CareerPolitics"
             }
 
+        val summaryId = groupKey.hashCode()
+
         val summaryBuilder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(summaryTitle)
@@ -71,37 +81,15 @@ class NotificationGroupManager(
             .setGroupSummary(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setAutoCancel(true)
+            // Tapping the collapsed group opens the notifications page
+            .setContentIntent(
+                builderFactory.createContentIntent(
+                    AppConfig.url("notifications"),
+                    data.notificationType,
+                    summaryId
+                )
+            )
 
-        val summaryId = groupKey.hashCode()
         notificationManager.notify(summaryId, summaryBuilder.build())
-    }
-
-    /**
-     * Called when a notification is dismissed
-     */
-    fun onNotificationDismissed(groupKey: String) {
-        val currentCount = groupCounts[groupKey] ?: return
-        val newCount = currentCount - 1
-
-        if (newCount <= 0) {
-            groupCounts.remove(groupKey)
-            notificationManager.cancel(groupKey.hashCode()) // remove summary
-        } else {
-            groupCounts[groupKey] = newCount
-        }
-    }
-
-    /**
-     * Clear all group tracking (useful for logout or testing)
-     */
-    fun clearAllGroups() {
-        groupCounts.clear()
-    }
-
-    /**
-     * Get count for a specific group
-     */
-    fun getGroupCount(groupKey: String): Int {
-        return groupCounts[groupKey] ?: 0
     }
 }
