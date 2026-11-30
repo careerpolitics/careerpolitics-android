@@ -34,6 +34,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
@@ -82,10 +84,10 @@ import androidx.compose.runtime.setValue
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
-import com.murari.careerpolitics.ui.offline.SavedArticlesActivity
 import com.murari.careerpolitics.ui.shell.AppDrawer
 import com.murari.careerpolitics.ui.shell.DrawerModel
 import com.murari.careerpolitics.util.NavigationLinks
+import com.murari.careerpolitics.util.SiteBrandColors
 import com.murari.careerpolitics.util.OfflineArticles
 import com.murari.careerpolitics.util.RemoteImages
 import com.murari.careerpolitics.util.network.NetworkUtils
@@ -117,10 +119,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         uri?.let(::uploadCoverImage)
     }
 
-    // Native screens (search, settings, saved articles) hand back a page to open
+    // Native screens (search, settings) hand back a page to open
     private val openUrlFromScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        OpenUrlResult.savedArticleFrom(result)?.let(::openSavedCopy)
-            ?: OpenUrlResult.urlFrom(result)?.let { url -> binding?.webView?.loadUrl(url) }
+        OpenUrlResult.urlFrom(result)?.let { url -> binding?.webView?.loadUrl(url) }
     }
 
     // Set while the bottom nav selection follows the current page, so it doesn't navigate
@@ -138,6 +139,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     private var offline = false
     private var hideBackOnlineJob: Job? = null
     private var lastHistoryUrl: String? = null
+    private var siteDark = false
+    // Signed out: the previous user's pages leave the history once the next page shows
+    private var clearHistoryOnNextPage = false
+    // System bars (px): the top bar sits below the status bar, the tabs above the gesture area
+    private var statusBarInset = 0
+    private var navigationBarInset = 0
     private val drawerBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = closeDrawer()
     }
@@ -250,22 +257,32 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         }
     }
 
+    /**
+     * Edge to edge, like LinkedIn: the page runs under the system bars and shows through the
+     * gesture area when the tabs slide away. The top bar sits right below a solid status-bar strip,
+     * the tabs right above the gesture area.
+     */
     private fun applyEdgeToEdgeInsets() {
-        val content = binding?.content ?: return
-        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+        val b = binding ?: return
+        ViewCompat.setOnApplyWindowInsetsListener(b.content) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
+            // While typing, give the page the room: no tabs / mini-player above the keyboard
+            keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             // Lift the page above the keyboard so comment boxes stay visible
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.updatePadding(
                 left = bars.left,
-                top = bars.top,
+                top = 0,
                 right = bars.right,
-                bottom = maxOf(bars.bottom, ime.bottom)
+                bottom = if (keyboardVisible) ime.bottom else 0
             )
-            // While typing, give the page the room: no tabs / mini-player above the keyboard
-            keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            statusBarInset = bars.top
+            navigationBarInset = if (keyboardVisible) 0 else bars.bottom
+            b.statusBarScrim.updateLayoutParams { height = statusBarInset }
+            b.topChrome.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = statusBarInset }
+            b.bottomChrome.updatePadding(bottom = navigationBarInset)
             updateChrome()
             updatePullToRefreshEnabled()
             insets
@@ -288,7 +305,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         b.focusedBack.setOnClickListener {
             if (webBackCallback.isEnabled) onBackPressedDispatcher.onBackPressed() else loadSitePath("")
         }
-        b.offlineBarAction.setOnClickListener { openSavedArticles() }
 
         // Bars change height (mini-player, offline bar, focused bar): keep the page's room in sync
         val onResize = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
@@ -311,13 +327,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
                         closeDrawer()
                         loadSitePath(path)
                     },
-                    onOpenLink = { link ->
+                    onOpenUrl = { url ->
                         closeDrawer()
-                        openLink(link.url)
-                    },
-                    onOpenSavedArticles = {
-                        closeDrawer()
-                        openSavedArticles()
+                        openLink(url)
                     },
                     onOpenAppSettings = {
                         closeDrawer()
@@ -362,17 +374,37 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             profile = UserSession.profile(this),
             avatar = avatarBitmap,
             explore = navigationLinks.filter { it.section == NavigationLinks.Section.MAIN && pathOf(it.url) !in tabPaths },
-            other = navigationLinks.filter { it.section == NavigationLinks.Section.OTHER }
+            other = navigationLinks.filter { it.section == NavigationLinks.Section.OTHER },
+            authPrompt = NavigationLinks.cachedAuthPrompt(this),
+            // The drawer follows the app's theme
+            brandColors = SiteBrandColors.cached(this, dark = isNightMode())
         )
     }
+
+    private fun isNightMode(): Boolean =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /** The page reported who's signed in ([userChanged]: a real sign-in or sign-out). */
     private fun onUserInfo(userChanged: Boolean) {
         refreshUser()
         if (userChanged) {
             refreshNavigationLinks() // some links are for signed-in users only
+            if (UserSession.userId(this) == null) forgetSignedInPages()
             lifecycleScope.launch { OfflineArticles.syncIfDue(this@MainActivity, force = true) }
         }
+    }
+
+    /**
+     * Signed out: the next person to sign in on this phone must not land on (or go back to) the
+     * previous user's pages, and their cached pages must not show offline.
+     */
+    private fun forgetSignedInPages() {
+        val webView = binding?.webView ?: return
+        webViewManager?.clearCache()
+        webView.clearHistory()
+        // Still on the sign-out page (the current entry stays): clear again once the next page shows
+        clearHistoryOnNextPage = pathOf(webView.url) == "/signout_confirm"
+        updateBackCallback()
     }
 
     /** Avatar in the top bar and the drawer's profile header. */
@@ -436,10 +468,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             if (syncingBottomNav) return@setOnItemSelectedListener true
             when (item.itemId) {
                 R.id.nav_home -> { loadSitePath(""); true }
-                R.id.nav_reading_list ->
-                    // Offline: the articles saved for offline reading
-                    if (NetworkUtils.isOffline(this)) { openSavedArticles(); false }
-                    else { loadSitePath("readinglist"); true }
+                // Offline it opens from the cache (kept fresh by OfflineArticles), like any page
+                R.id.nav_reading_list -> { loadSitePath("readinglist"); true }
                 // The editor is a focused page (no tabs), so the selection stays where it was
                 R.id.nav_post -> { loadSitePath("new"); false }
                 R.id.nav_mock_exams -> { binding?.webView?.loadUrl(mockExamsUrl()); true }
@@ -453,8 +483,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             when {
                 onTabPage -> scrollPageToTop()
                 item.itemId == R.id.nav_home -> loadSitePath("")
-                item.itemId == R.id.nav_reading_list ->
-                    if (NetworkUtils.isOffline(this)) openSavedArticles() else loadSitePath("readinglist")
+                item.itemId == R.id.nav_reading_list -> loadSitePath("readinglist")
                 item.itemId == R.id.nav_mock_exams -> binding?.webView?.loadUrl(mockExamsUrl())
                 item.itemId == R.id.nav_jobs -> binding?.webView?.loadUrl(jobsUrl())
             }
@@ -574,9 +603,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
 
     private fun applyBarTranslation(animate: Boolean) {
         val b = binding ?: return
+        // The top bar slides under the status-bar strip
         val topY = if (barsHidden) -b.topChrome.height.toFloat() else 0f
-        // The offline bar stays on screen when the rest slides away
-        val bottomY = if (barsHidden) (b.bottomChrome.height - visibleOfflineBarHeight()).toFloat() else 0f
+        val bottomY = if (barsHidden) (b.bottomChrome.height - bottomRoomWhenHidden()).toFloat() else 0f
         if (animate) {
             b.topChrome.animate().translationY(topY).setDuration(BAR_ANIMATION_MS).start()
             b.bottomChrome.animate().translationY(bottomY).setDuration(BAR_ANIMATION_MS).start()
@@ -586,26 +615,39 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         }
     }
 
-    private fun visibleOfflineBarHeight(): Int = binding?.offlineBar?.takeIf { it.isVisible }?.height ?: 0
+    // What stays of the bottom bars when hidden: nothing (the page shows through the gesture area),
+    // except while the offline (or "Back online") bar shows: then they all stay, so it stays readable
+    private fun bottomRoomWhenHidden(): Int {
+        val b = binding ?: return 0
+        return if (b.offlineBar.isVisible) b.bottomChrome.height else 0
+    }
 
     /** Tells the page how much room the bars take (see WebViewManager.setShellInsets). */
     private fun applyShellInsets() {
         val b = binding ?: return
         val density = resources.displayMetrics.density
         fun dp(px: Int) = (px / density).roundToInt()
-        val top = if (insetPage) 0 else b.topChrome.height
+        // Other sites' pages sit between the bars (see updatePageMode)
+        val top = if (insetPage) 0 else statusBarInset + b.topChrome.height
         val bottom = if (insetPage) 0 else b.bottomChrome.height
         webViewManager?.setShellInsets(
             top = dp(top),
             bottom = dp(bottom),
-            topVisible = dp(if (barsHidden) 0 else top),
-            bottomVisible = dp(if (barsHidden) visibleOfflineBarHeight() else bottom)
+            // Bars hidden: the page scrolls under the system bars, but the site's fixed bars (article
+            // actions, snackbars) stay clear of the status bar and the gesture area / navigation buttons
+            topVisible = dp(if (insetPage) 0 else if (barsHidden) statusBarInset else top),
+            bottomVisible = dp(
+                if (insetPage) 0 else if (barsHidden) maxOf(bottomRoomWhenHidden(), navigationBarInset) else bottom
+            )
         )
         // Pull-to-refresh spinner appears below the top bar
-        b.swipeRefresh.setProgressViewOffset(false, top, top + (PULL_TO_REFRESH_DISTANCE_DP * density).roundToInt())
+        val spinnerTop = if (insetPage) 0 else top
+        b.swipeRefresh.setProgressViewOffset(
+            false, spinnerTop, spinnerTop + (PULL_TO_REFRESH_DISTANCE_DP * density).roundToInt()
+        )
     }
 
-    // Offline bar: "You're offline · Saved articles", then "Back online" for a moment
+    // Offline bar: "You're offline" (pages come from the cache), then "Back online" for a moment
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = postOfflineUpdate()
         override fun onLost(network: Network) = postOfflineUpdate()
@@ -626,18 +668,15 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
                 hideBackOnlineJob?.cancel()
                 b.offlineBar.setBackgroundColor(getColor(R.color.offline_bar))
                 b.offlineBarIcon.isVisible = true
-                b.offlineBarText.setText(
-                    if (OfflineArticles.isSavedCopy(this, b.webView.url)) R.string.offline_bar_saved_copy else R.string.offline_bar
-                )
-                b.offlineBarAction.isVisible = true
+                b.offlineBarText.setText(R.string.offline_bar)
                 b.offlineBar.isVisible = true
             }
             wasOffline -> {
                 b.offlineBar.setBackgroundColor(getColor(R.color.online_bar))
                 b.offlineBarIcon.isVisible = false
                 b.offlineBarText.setText(R.string.back_online)
-                b.offlineBarAction.isVisible = false
                 b.offlineBar.isVisible = true
+                reloadAfterReconnect()
                 hideBackOnlineJob?.cancel()
                 hideBackOnlineJob = lifecycleScope.launch {
                     delay(BACK_ONLINE_BAR_MS)
@@ -649,13 +688,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         }
     }
 
-    private fun openSavedArticles() {
-        openUrlFromScreen.launch(SavedArticlesActivity.newIntent(this))
-    }
-
-    private fun openSavedCopy(path: String) {
-        val url = OfflineArticles.savedCopyUrl(this, path) ?: return
-        binding?.webView?.loadUrl(url)
+    /** Back online: the offline page or a saved copy is replaced by the real page. */
+    private fun reloadAfterReconnect() {
+        if (rendererGone) return
+        val webView = binding?.webView ?: return
+        webViewManager?.webViewClient?.reloadAfterReconnect(webView)
     }
 
     private var keyboardVisible = false
@@ -813,6 +850,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
      */
     private fun applySiteColorMode(isDark: Boolean) {
         if (rendererGone) return
+        siteDark = isDark
         val background = if (isDark) Color.BLACK else Color.WHITE
         binding?.root?.setBackgroundColor(background) // shows behind the transparent system bars
         binding?.webView?.setBackgroundColor(background)
@@ -895,11 +933,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     override fun onStart() {
         super.onStart()
         ExternalLinks.warmUp(this)
-        webViewManager?.webViewClient?.observeNetwork()
         webViewManager?.setTextZoom(AppPreferences.textZoom(this)) // may have changed in Settings
         podcastPlayer.connectIfRunning() // mini-player for a podcast still playing in the background
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connectivityCallback)
         updateOfflineState()
+        // Came back online while in the background: no "Back online" bar, but no stale offline page either
+        if (!offline) reloadAfterReconnect()
         lifecycleScope.launch { OfflineArticles.syncIfDue(this@MainActivity) } // on Wi-Fi, every few hours
         if (!rendererGone) {
             binding?.webView?.let {
@@ -912,7 +951,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     override fun onStop() {
         super.onStop()
         ExternalLinks.releaseWarmUp(this)
-        webViewManager?.webViewClient?.unobserveNetwork()
         try {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connectivityCallback)
         } catch (_: IllegalArgumentException) {
@@ -992,6 +1030,17 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     override fun onPageVisible() {
         dismissSplashScreen()
         applyShellInsets() // each page starts with the default room for the bars
+        val webView = binding?.webView ?: return
+        if (clearHistoryOnNextPage && pathOf(webView.url) != "/signout_confirm") {
+            clearHistoryOnNextPage = false
+            webView.clearHistory()
+            updateBackCallback()
+        }
+        // The drawer's Create account button matches the site's (admin brand colour)
+        val dark = siteDark
+        webViewManager?.readSiteBrandColors { colors ->
+            if (colors != null) SiteBrandColors.save(this, dark, colors)
+        }
     }
 
     override fun onHistoryChanged() {
@@ -1007,8 +1056,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         updatePullToRefreshEnabled()
         updateOfflineState()
     }
-
-    override fun onOpenSavedArticles() = openSavedArticles()
 
     override fun onRendererGone(webView: WebView) {
         if (rendererGone) return
@@ -1041,8 +1088,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
 
     private fun goBackInWebView() {
         val webView = binding?.webView ?: return
-        // Leaving the offline page: skip the failed page behind it too
-        if (webView.url == AppConfig.OFFLINE_PAGE_URL && webView.canGoBackOrForward(-2)) {
+        // Leaving the offline page or a saved copy: skip the failed page behind it too
+        val fallbackPage = webView.url == AppConfig.OFFLINE_PAGE_URL || OfflineArticles.isSavedCopy(this, webView.url)
+        if (fallbackPage && webView.canGoBackOrForward(-2)) {
             webView.goBackOrForward(-2)
         } else {
             webView.goBack()
@@ -1288,7 +1336,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             "/users/auth",
             "/users/password",
             "/confirm-email",
-            "/sign_out"
+            "/sign_out",
+            // After signing out, the next person signing in must not end up on the sign-out page
+            "/signout_confirm",
+            "/magic_links"
         )
     }
 }

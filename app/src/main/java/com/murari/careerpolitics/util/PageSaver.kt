@@ -83,7 +83,7 @@ class PageSaver(context: Context) {
         val finalUrl = webView.url.orEmpty()
         if (!AppConfig.isValidAppUrl(finalUrl) || finalUrl.toUri().path != url.toUri().path) return false
 
-        webView.evaluateJavascript(PREPARE_PAGE_JS, null)
+        webView.evaluateJavascript(preparePageJs(), null)
         delay(SETTLE_MS) // lazy images start loading once they're eager
         if (rendererGone) return false
 
@@ -100,6 +100,22 @@ class PageSaver(context: Context) {
         }
     }
 
+    /**
+     * Loads [url] without saving it, so the page and the requests it makes (e.g. the Reading List's
+     * articles) are fresh in the cache the app's WebView shares. @return `true` if it loaded.
+     */
+    suspend fun warmUp(url: String): Boolean {
+        if (rendererGone) return false
+        val loaded = CompletableDeferred<Boolean>().also { pageLoaded = it }
+        webView.loadUrl(url)
+        if (withTimeoutOrNull(LOAD_TIMEOUT_MS) { loaded.await() } != true) {
+            webView.stopLoading()
+            return false
+        }
+        delay(SETTLE_MS) // the page's own requests finish
+        return !rendererGone
+    }
+
     fun destroy() {
         pageLoaded?.cancel()
         if (!rendererGone) webView.stopLoading()
@@ -113,16 +129,20 @@ class PageSaver(context: Context) {
         const val SETTLE_MS = 2_500L
 
         // Saved copies open without the app's start-of-page script (their scripts don't run), so the
-        // room for the app's bars is baked in (same rule as WebViewManager.SHELL_CSS), and images
-        // below the fold are loaded before saving.
-        val PREPARE_PAGE_JS = """
-            (function () {
-              document.documentElement.classList.add('cp-native-app');
-              var style = document.createElement('style');
-              style.textContent = ${WebViewManager.SHELL_CSS_JS_STRING};
-              (document.head || document.documentElement).appendChild(style);
-              document.querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; });
-            })();
-        """.trimIndent()
+        // room for the app's bars is baked in, at the sizes last seen in the app (status bar + top bar,
+        // tabs + gesture area), and images below the fold are loaded before saving.
+        fun preparePageJs(): String {
+            val css = "html.cp-native-app body{padding-top:${WebViewManager.shellTopDp}px !important;" +
+                    "padding-bottom:${WebViewManager.shellBottomDp}px !important}"
+            return """
+                (function () {
+                  document.documentElement.classList.add('cp-native-app');
+                  var style = document.createElement('style');
+                  style.textContent = ${org.json.JSONObject.quote(css)};
+                  (document.head || document.documentElement).appendChild(style);
+                  document.querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; });
+                })();
+            """.trimIndent()
+        }
     }
 }

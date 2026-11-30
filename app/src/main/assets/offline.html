@@ -4,17 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CareerPolitics • Offline</title>
-    <!-- Shown when a page can't load offline and has no saved copy. Same black/white as the site
-         and the app (inverted in dark mode). The app's bars float over the page, hence the padding;
-         the offline bar at the bottom says you're offline. -->
+
+    <!-- Shown, like on LinkedIn, only when a page isn't in the cache and has no saved copy. The same
+             message on every page; the app's offline bar says you're offline, and the app loads the page
+             by itself once the connection is back (or on pull-to-refresh). Same black/white as the site
+             and the app (inverted in dark mode). The app's bars float over the page, hence the padding. -->
+
     <style>
         :root {
             color-scheme: light dark;
             --bg: #FFFFFF;
             --fg: #171717;
             --muted: #575757;
-            --accent: #000000;
-            --on-accent: #FFFFFF;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -22,8 +23,6 @@
                 --bg: #000000;
                 --fg: #F5F5F5;
                 --muted: #A3A3A3;
-                --accent: #FFFFFF;
-                --on-accent: #000000;
             }
         }
 
@@ -36,67 +35,26 @@
             justify-content: center;
             align-items: center;
             min-height: 100vh;
-            padding: 72px 24px 112px;
+            padding: 96px 32px 112px;
             box-sizing: border-box;
         }
 
         main {
-            max-width: 340px;
+            max-width: 320px;
             width: 100%;
             text-align: center;
         }
 
         svg {
-            width: 56px;
-            height: 56px;
+            width: 48px;
+            height: 48px;
             fill: var(--muted);
         }
 
-        h1 {
-            margin: 20px 0 8px;
-            font-size: 22px;
-            font-weight: 700;
-        }
-
         p {
-            margin: 0 0 28px;
+            margin: 16px 0 0;
             font-size: 16px;
             line-height: 1.5;
-            color: var(--muted);
-        }
-
-        .btn {
-            display: block;
-            box-sizing: border-box;
-            width: 100%;
-            padding: 12px 20px;
-            border-radius: 999px;
-            font-size: 16px;
-            font-weight: 600;
-            text-decoration: none;
-            text-align: center;
-            margin-top: 10px;
-            cursor: pointer;
-        }
-
-        .primary {
-            background: var(--accent);
-            color: var(--on-accent);
-            border: none;
-        }
-
-        .secondary {
-            background: transparent;
-            color: var(--fg);
-            border: 1.5px solid var(--fg);
-        }
-
-        .btn:active { opacity: 0.8; }
-
-        .status {
-            margin-top: 16px;
-            min-height: 20px;
-            font-size: 14px;
             color: var(--muted);
         }
     </style>
@@ -104,41 +62,7 @@
 <body>
 <main role="main">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.35,10.04C18.67,6.59 15.64,4 12,4c-1.48,0 -2.85,0.43 -4.01,1.17l1.46,1.46C10.21,6.23 11.08,6 12,6c3.04,0 5.5,2.46 5.5,5.5v0.5H19c1.66,0 3,1.34 3,3 0,1.13 -0.64,2.11 -1.56,2.62l1.45,1.45C23.16,18.16 24,16.68 24,15c0,-2.64 -2.05,-4.78 -4.65,-4.96zM3,5.27l2.75,2.74C2.56,8.15 0,10.77 0,14c0,3.31 2.69,6 6,6h11.73l2,2L21,20.73 4.27,4 3,5.27zM7.73,10l8,8H6c-2.21,0 -4,-1.79 -4,-4s1.79,-4 4,-4h1.73z"/></svg>
-
-    <h1>This page isn't saved</h1>
-    <p>You're offline. Read your saved articles, or try again when you're connected.</p>
-
-    <!-- Handled by the app (CustomWebViewClient.APP_LINK_SCHEME) -->
-    <a class="btn primary" href="careerpolitics-app://saved-articles">Saved articles</a>
-    <button class="btn secondary" type="button" onclick="retryConnection()">Try again</button>
-    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <p role="status">You're offline. This page will load when you're back online.</p>
 </main>
-
-<script>
-    function retryConnection() {
-        const status = document.getElementById('status');
-        if (!status) return;
-        status.textContent = 'Checking connection…';
-
-        const testImage = new Image();
-        testImage.onload = function () {
-            status.textContent = 'Back online. Loading…';
-            setTimeout(() => {
-                // Retry the page that failed (the history entry behind this one), not the home page
-                if (window.history.length > 1) {
-                    window.history.back();
-                } else {
-                    window.location.href = 'https://careerpolitics.com/';
-                }
-            }, 500);
-        };
-        testImage.onerror = function () {
-            status.textContent = 'Still offline.';
-        };
-        testImage.src = 'https://careerpolitics.com/favicon.ico?' + Date.now();
-    }
-
-    setInterval(retryConnection, 30000);
-</script>
 </body>
 </html>

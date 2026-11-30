@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- App frame: the page fills the screen; the top and bottom bars float over it so they can slide
-     away while scrolling (MainActivity tells the page how much room they take). The menu drawer
-     opens from the avatar or by swiping from the left edge. -->
+<!-- App frame: the page fills the screen, edge to edge; the top and bottom bars float over it so
+     they can slide away while scrolling (MainActivity tells the page how much room they take). The
+     top bar sits right below the status bar, the tabs right above the gesture area, like LinkedIn.
+     The menu drawer opens from the avatar or by swiping from the left edge. -->
 <androidx.drawerlayout.widget.DrawerLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -46,7 +47,7 @@
             <LinearLayout
                 android:id="@+id/top_bar"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
+                android:layout_height="52dp"
                 android:background="@color/surface"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -137,7 +138,7 @@
             <LinearLayout
                 android:id="@+id/focused_bar"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
+                android:layout_height="52dp"
                 android:background="@color/surface"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -187,12 +188,24 @@
             </FrameLayout>
         </LinearLayout>
 
-        <!-- Bottom: offline bar, podcast mini-player, tabs. The offline bar stays when the rest
-             slides away. -->
+        <!-- Solid strip behind the status bar (height set from the insets); the top bar slides
+     away under it -->
+        <View
+            android:id="@+id/status_bar_scrim"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@color/surface"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+        <!-- Bottom: offline bar, podcast mini-player, tabs, and below them the gesture area
+             (bottom padding set from the insets). The offline bar stays when the rest slides away. -->
         <LinearLayout
             android:id="@+id/bottom_chrome"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:background="@color/surface"
             android:orientation="vertical"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -201,12 +214,11 @@
             <LinearLayout
                 android:id="@+id/offline_bar"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="32dp"
                 android:background="@color/offline_bar"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="14dp"
-                android:paddingEnd="4dp"
+                android:paddingHorizontal="14dp"
                 android:visibility="gone">
 
                 <ImageView
@@ -227,18 +239,6 @@
                     android:text="@string/offline_bar"
                     android:textColor="@color/white"
                     android:textSize="13.5sp" />
-
-                <TextView
-                    android:id="@+id/offline_bar_action"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="@string/offline_bar_action"
-                    android:textColor="@color/offline_bar_action"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
             </LinearLayout>
 
             <!-- Podcast mini-player (Compose); empty while nothing is loaded -->
@@ -253,19 +253,19 @@
                 android:layout_height="1dp"
                 android:background="@color/divider" />
 
-            <!-- The content view already pads for the system navigation bar -->
-            <!-- Flat white bar (no Material 3 tint or pill), 64dp instead of Material 3's 80dp -->
+            <!-- bottom_chrome pads for the system navigation bar -->
+            <!-- Flat bar (no Material 3 tint or pill), 56dp instead of Material 3's 80dp -->
             <com.google.android.material.bottomnavigation.BottomNavigationView
                 android:id="@+id/bottom_nav"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="64dp"
+                android:minHeight="56dp"
                 app:backgroundTint="@color/surface"
                 app:elevation="0dp"
                 app:itemActiveIndicatorStyle="@style/Widget.CareerPolitics.BottomNav.NoIndicator"
                 app:itemIconTint="@color/bottom_nav_item"
-                app:itemPaddingBottom="8dp"
-                app:itemPaddingTop="8dp"
+                app:itemPaddingBottom="6dp"
+                app:itemPaddingTop="6dp"
                 app:itemTextColor="@color/bottom_nav_item"
                 app:labelVisibilityMode="labeled"
                 app:menu="@menu/bottom_nav"

@@ -1,3 +1,4 @@
+
 package com.murari.careerpolitics.ui.search
 
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.murari.careerpolitics.R
 import com.murari.careerpolitics.search.ArticleResult
+import com.murari.careerpolitics.util.network.NetworkUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -67,7 +70,9 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val trimmedQuery = query.trim()
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
 
     // Live results while typing (restarts on every change = debounce)
     LaunchedEffect(trimmedQuery) {
@@ -77,9 +82,11 @@ fun SearchScreen(
             failed = false
             return@LaunchedEffect
         }
+
         delay(DEBOUNCE_MS)
         loading = true
         failed = false
+
         results = try {
             search(trimmedQuery)
         } catch (e: CancellationException) {
@@ -88,6 +95,7 @@ fun SearchScreen(
             failed = true
             emptyList()
         }
+
         loading = false
     }
 
@@ -96,18 +104,27 @@ fun SearchScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.search_back))
+                        Icon(
+                            painterResource(R.drawable.ic_arrow_back),
+                            stringResource(R.string.search_back)
+                        )
                     }
                 },
                 title = {
                     TextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text(stringResource(R.string.search_hint)) },
+                        placeholder = {
+                            Text(stringResource(R.string.search_hint))
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
-                            onSearch = { if (trimmedQuery.isNotEmpty()) onSeeAllResults(trimmedQuery) }
+                            onSearch = {
+                                if (trimmedQuery.isNotEmpty()) {
+                                    onSeeAllResults(trimmedQuery)
+                                }
+                            }
                         ),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -123,7 +140,10 @@ fun SearchScreen(
                 actions = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = null)
+                            Icon(
+                                painterResource(R.drawable.ic_close),
+                                contentDescription = null
+                            )
                         }
                     }
                 }
@@ -147,18 +167,32 @@ fun SearchScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(stringResource(R.string.search_recent), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.search_recent),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+
                             TextButton(onClick = {
                                 clearRecentSearches()
                                 recentSearches = emptyList()
-                            }) { Text(stringResource(R.string.search_clear_recent)) }
+                            }) {
+                                Text(stringResource(R.string.search_clear_recent))
+                            }
                         }
                     }
+
                     items(recentSearches) { recent ->
                         ListItem(
                             headlineContent = { Text(recent) },
-                            leadingContent = { Icon(painterResource(R.drawable.ic_history), contentDescription = null) },
-                            modifier = Modifier.clickable { query = recent }
+                            leadingContent = {
+                                Icon(
+                                    painterResource(R.drawable.ic_history),
+                                    contentDescription = null
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                query = recent
+                            }
                         )
                     }
                 }
@@ -166,25 +200,50 @@ fun SearchScreen(
                 // Always available: the site's own results page (also covers Algolia-backed search)
                 item {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.search_see_all, trimmedQuery)) },
-                        leadingContent = { Icon(painterResource(R.drawable.ic_nav_search), contentDescription = null) },
-                        modifier = Modifier.clickable { onSeeAllResults(trimmedQuery) }
+                        headlineContent = {
+                            Text(stringResource(R.string.search_see_all, trimmedQuery))
+                        },
+                        leadingContent = {
+                            Icon(
+                                painterResource(R.drawable.ic_nav_search),
+                                contentDescription = null
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            onSeeAllResults(trimmedQuery)
+                        }
                     )
                 }
+
                 if (loading) {
-                    item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    item {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                 }
+
                 if (failed) {
                     item {
+                        // Offline isn't an error: say so plainly, like the app's offline bar
+                        val offline = NetworkUtils.isOffline(LocalContext.current)
+
                         Text(
-                            stringResource(R.string.search_error),
+                            stringResource(
+                                if (offline) R.string.offline_bar else R.string.search_error
+                            ),
                             modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.error
+                            color = if (offline) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
                         )
                     }
                 }
+
                 items(results, key = { it.url }) { result ->
-                    ArticleResultItem(result) { onOpenArticle(trimmedQuery, result.url) }
+                    ArticleResultItem(result) {
+                        onOpenArticle(trimmedQuery, result.url)
+                    }
                 }
             }
         }
@@ -195,14 +254,30 @@ fun SearchScreen(
 private fun ArticleResultItem(result: ArticleResult, onClick: () -> Unit) {
     val details = listOfNotNull(
         result.author,
-        result.readingTimeMinutes?.let { stringResource(R.string.search_reading_time, it) },
-        result.tags.take(3).joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() }
+        result.readingTimeMinutes?.let {
+            stringResource(R.string.search_reading_time, it)
+        },
+        result.tags.take(3)
+            .joinToString(" ") { "#$it" }
+            .takeIf { it.isNotEmpty() }
     ).joinToString(" · ")
 
     ListItem(
-        headlineContent = { Text(result.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        headlineContent = {
+            Text(
+                result.title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         supportingContent = if (details.isNotEmpty()) {
-            { Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            {
+                Text(
+                    details,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         } else {
             null
         },

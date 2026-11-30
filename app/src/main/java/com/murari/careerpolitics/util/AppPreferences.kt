@@ -9,7 +9,8 @@ object AppPreferences {
     private const val PREFS = "app_prefs"
     private const val KEY_TEXT_ZOOM = "text_zoom"
     private const val KEY_RECENT_SEARCHES = "recent_searches"
-    private const val KEY_OFFLINE_READING = "offline_reading"
+    private const val KEY_BRAND_COLORS_LIGHT = "brand_colors_light"
+    private const val KEY_BRAND_COLORS_DARK = "brand_colors_dark"
     private const val MAX_RECENT_SEARCHES = 8
 
     /** Page text size choices in percent; 100 = the site's default. */
@@ -41,11 +42,15 @@ object AppPreferences {
         prefs(context).edit { remove(KEY_RECENT_SEARCHES) }
     }
 
-    /** Save the latest Reading List articles for offline reading (on by default). */
-    fun offlineReading(context: Context): Boolean = prefs(context).getBoolean(KEY_OFFLINE_READING, true)
+    /**
+     * The site's branded button colours (admin → Customization → brand colour), as last read from a
+     * page in the site's light or [dark] theme: `background|text`, or `null` if never read.
+     */
+    fun siteBrandColors(context: Context, dark: Boolean): String? =
+        prefs(context).getString(if (dark) KEY_BRAND_COLORS_DARK else KEY_BRAND_COLORS_LIGHT, null)
 
-    fun setOfflineReading(context: Context, enabled: Boolean) {
-        prefs(context).edit { putBoolean(KEY_OFFLINE_READING, enabled) }
+    fun setSiteBrandColors(context: Context, dark: Boolean, colors: String) {
+        prefs(context).edit { putString(if (dark) KEY_BRAND_COLORS_DARK else KEY_BRAND_COLORS_LIGHT, colors) }
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

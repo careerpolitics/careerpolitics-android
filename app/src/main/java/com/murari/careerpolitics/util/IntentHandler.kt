@@ -3,7 +3,6 @@ package com.murari.careerpolitics.util
 import android.content.Intent
 import android.webkit.WebView
 import com.murari.careerpolitics.config.AppConfig
-import com.murari.careerpolitics.services.PushNotificationService
 
 /**
  * Handles incoming intents for the main activity:
@@ -67,13 +66,16 @@ object IntentHandler {
                 return false
             }
 
+            // MainActivity is exported, so any app can send this extra. Only load our own
+            // https pages: loadUrl() bypasses shouldOverrideUrlLoading, and a javascript:
+            // URL would run inside the signed-in page.
+            if (!AppConfig.isValidAppUrl(url)) {
+                Logger.w(LOG_TAG, "Ignoring notification intent with non-app URL")
+                return false
+            }
+
             webView.loadUrl(url)
 
-            // Fire-and-forget mark notification as read on the backend
-            intent.getStringExtra("notification_id")?.let { id ->
-                PushNotificationService.markNotificationRead(webView.context, id)
-            }
-            webView.loadUrl(url)
             Logger.d(
                 LOG_TAG,
                 "Notification clicked: type=$notificationType, action=$actionType, url=$url"

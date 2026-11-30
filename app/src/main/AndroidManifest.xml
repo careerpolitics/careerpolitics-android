@@ -85,10 +85,6 @@
             android:name=".ui.image.ImageViewerActivity"
             android:exported="false"
             android:theme="@style/Theme.DevAndroid" />
-        <activity
-            android:name=".ui.offline.SavedArticlesActivity"
-            android:exported="false"
-            android:theme="@style/Theme.DevAndroid" />
 
         <!-- Own task (affinity) so Picture-in-Picture floats separately from the main app;
                      removed from recents when the video is closed -->

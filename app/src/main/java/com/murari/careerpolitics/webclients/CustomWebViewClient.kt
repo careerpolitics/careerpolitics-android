@@ -3,17 +3,12 @@ package com.murari.careerpolitics.webclients
 import android.content.Context
 import android.net.Uri
 import com.murari.careerpolitics.config.AppConfig
-import com.murari.careerpolitics.util.AppEventBus
 import com.murari.careerpolitics.util.ExternalLinks
 import com.murari.careerpolitics.util.Logger
 import android.view.View
 import android.webkit.*
 import androidx.core.net.toUri
-import com.murari.careerpolitics.events.NetworkStatusEvent
-import com.murari.careerpolitics.util.network.NetworkStatus
-import com.murari.careerpolitics.util.network.NetworkUtils
-import com.murari.careerpolitics.util.network.NetworkWatcher
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 
 open class CustomWebViewClient(
@@ -36,16 +31,10 @@ open class CustomWebViewClient(
 
         /** The page started Google sign-in ([url]); the host runs the native flow (or explains why not). */
         fun onGoogleNativeSignInRequested(url: String)
-
-        /** "Saved articles" on the offline page: show the articles saved for offline reading. */
-        fun onOpenSavedArticles()
     }
 
     companion object {
         private const val LOG_TAG = "CustomWebViewClient"
-
-        /** Links only the app's own pages use (assets/offline.html), e.g. `careerpolitics-app://saved-articles`. */
-        const val APP_LINK_SCHEME = "careerpolitics-app"
     }
 
     // Third-party OAuth pages that stay in the WebView (host → path prefixes), so the
@@ -63,10 +52,6 @@ open class CustomWebViewClient(
 
     // Devise/OmniAuth request path for Google sign-in
     private val googleOAuthPath = "/users/auth/google_oauth2"
-
-    private var networkWatcher: NetworkWatcher? = null
-    private var networkWatcherRegistered = false
-    private var networkObserveJob: Job? = null
 
     // FCM registration is driven by the web's userLoginMessage (AndroidWebViewBridge),
     // which the platform sends on every signed-in page load.
@@ -112,11 +97,6 @@ open class CustomWebViewClient(
 
         // mailto:, tel:, intent:, … are never loaded in the WebView
         val scheme = parsedUri.scheme?.lowercase()
-        if (scheme == APP_LINK_SCHEME) {
-            // Only from the app's own offline page (a local asset), never from websites
-            if (view.url == AppConfig.OFFLINE_PAGE_URL && parsedUri.host == "saved-articles") host.onOpenSavedArticles()
-            return true
-        }
         if (scheme != "http" && scheme != "https") {
             ExternalLinks.open(context, parsedUri)
             return true
@@ -160,63 +140,9 @@ open class CustomWebViewClient(
         view.post { view.evaluateJavascript(script, null) }
     }
 
-    override fun onReceivedError(
-        view: WebView?,
-        request: WebResourceRequest?,
-        error: WebResourceError?
-    ) {
-        super.onReceivedError(view, request, error)
-
-        // A failed image or script while offline doesn't mean the page is unusable
-        if (request?.isForMainFrame == true && NetworkUtils.isOffline(context)) {
-            AppEventBus.post(NetworkStatusEvent(NetworkStatus.OFFLINE))
-        }
-    }
-
-    /** Called when the network is back after an offline main-frame error. */
-    protected open fun reloadAfterReconnect(view: WebView) {
-        view.url?.takeIf { it.isNotEmpty() }?.let(view::loadUrl)
-    }
-
-    private fun registerNetworkWatcher() {
-        if (networkWatcher == null) {
-            networkWatcher = NetworkWatcher(context)
-        }
-        if (!networkWatcherRegistered) {
-            networkWatcher?.register()
-            networkWatcherRegistered = true
-        }
-    }
-
-    private fun unregisterNetworkWatcher() {
-        if (networkWatcherRegistered) {
-            networkWatcher?.unregister()
-            networkWatcherRegistered = false
-        }
-    }
-
-    private fun onNetworkStatusEvent(event: NetworkStatusEvent) {
-        when (event.networkStatus) {
-            NetworkStatus.OFFLINE -> registerNetworkWatcher()
-            NetworkStatus.BACK_ONLINE -> {
-                unregisterNetworkWatcher()
-                coroutineScope.launch(Dispatchers.Main) { reloadAfterReconnect(view) }
-            }
-        }
-    }
-
-    open fun observeNetwork() {
-        if (networkObserveJob?.isActive == true) return
-        networkObserveJob = coroutineScope.launch {
-            AppEventBus.on<NetworkStatusEvent>().collect { event ->
-                onNetworkStatusEvent(event)
-            }
-        }
-    }
-
-    open fun unobserveNetwork() {
-        networkObserveJob?.cancel()
-        networkObserveJob = null
-        unregisterNetworkWatcher()
-    }
+    /**
+     * The connection is back (MainActivity's network listener): reload the page if it couldn't be
+     * shown offline. Pages shown from the cache are left as they are.
+     */
+    open fun reloadAfterReconnect(view: WebView) = Unit
 }

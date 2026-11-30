@@ -73,6 +73,9 @@ class WebViewManager(
      * slide away, so the site's own fixed bars (e.g. an article's reactions bar) can follow them.
      */
     fun setShellInsets(top: Int, bottom: Int, topVisible: Int, bottomVisible: Int) {
+        // Remembered for saved copies (PageSaver bakes the room for the bars into them)
+        shellTopDp = top
+        shellBottomDp = bottom
         val url = webView.url ?: return
         if (!AppConfig.isValidAppUrl(url) && !OfflineArticles.isSavedCopy(webView.context, url)) return
         webView.evaluateJavascript(
@@ -83,10 +86,27 @@ class WebViewManager(
         )
     }
 
+    /**
+     * The site's branded button colours (Create account): `background|text` as CSS colours, e.g.
+     * `rgb(59, 73, 223)|rgb(255, 255, 255)`, or `null` on other pages. They follow the site's admin
+     * brand colour and its light/dark theme.
+     */
+    fun readSiteBrandColors(onResult: (String?) -> Unit) {
+        if (!AppConfig.isValidAppUrl(webView.url.orEmpty())) return onResult(null)
+        webView.evaluateJavascript(READ_BRAND_COLORS_JS) { raw ->
+            onResult(runCatching { JSONObject("{\"v\":$raw}").optString("v") }.getOrNull()?.takeIf { "|" in it })
+        }
+    }
+
+    /** Sign-out: the previous user's pages must not be shown (offline) to the next one. */
+    fun clearCache() {
+        webView.clearCache(true)
+    }
+
     private fun updateCacheMode() {
-        // Only with no network at all: a connected but unvalidated network (captive portal,
-        // corporate Wi-Fi) must keep loading fresh pages, not stale cached ones
-        val mode = if (NetworkUtils.hasNoNetwork(webView.context)) {
+        // Like LinkedIn: offline (no network, or one without working internet such as weak signal or a
+        // captive portal), pages come from the cache; pages that aren't cached still try the network.
+        val mode = if (NetworkUtils.isOffline(webView.context)) {
             WebSettings.LOAD_CACHE_ELSE_NETWORK
         } else {
             WebSettings.LOAD_DEFAULT
@@ -265,14 +285,31 @@ class WebViewManager(
     companion object {
         private const val LOG_TAG = "WebViewManager"
 
+        // Room for the bars until the app has measured them (dp): 40 status bar + 52 top bar + 1
+        // divider; 1 divider + 56 tabs + 24 gesture area
+        private const val DEFAULT_SHELL_TOP_DP = 93
+        private const val DEFAULT_SHELL_BOTTOM_DP = 81
+
+        /** Last room for the app's bars sent to the page (dp), for saved copies. */
+        var shellTopDp = DEFAULT_SHELL_TOP_DP
+            private set
+        var shellBottomDp = DEFAULT_SHELL_BOTTOM_DP
+            private set
+
+        // A hidden branded button: its computed colours are exactly what the site uses
+        private const val READ_BRAND_COLORS_JS = "(function(){var a=document.createElement('a');" +
+                "a.className='c-cta c-cta--branded';a.style.position='absolute';a.style.visibility='hidden';" +
+                "document.body.appendChild(a);var s=getComputedStyle(a);var r=s.backgroundColor+'|'+s.color;" +
+                "a.remove();return r;})()"
+
         /**
          * The app's bars float over the page, so the page gets that much padding (values set by
-         * [setShellInsets]; the fallbacks match the bars' usual heights). Specific enough to win over
-         * the site's own `body.hidden-shell { padding-top: 0 !important }`.
+         * [setShellInsets]; the fallbacks match the usual heights: status bar + top bar, tabs + gesture
+         * area). Specific enough to win over the site's own `body.hidden-shell { padding-top: 0 !important }`.
          */
         const val SHELL_CSS = "html.cp-native-app body{" +
-                "padding-top:var(--cp-app-top,57px) !important;" +
-                "padding-bottom:var(--cp-app-bottom,65px) !important}"
+                "padding-top:var(--cp-app-top,${DEFAULT_SHELL_TOP_DP}px) !important;" +
+                "padding-bottom:var(--cp-app-bottom,${DEFAULT_SHELL_BOTTOM_DP}px) !important}"
 
         /** [SHELL_CSS] as a JavaScript string literal. */
         val SHELL_CSS_JS_STRING: String = JSONObject.quote(SHELL_CSS)

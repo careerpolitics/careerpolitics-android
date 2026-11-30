@@ -39,6 +39,8 @@
     <!-- Bottom tabs: no pill behind the selected tab -->
     <style name="Widget.CareerPolitics.BottomNav.NoIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
         <item name="android:color">@android:color/transparent</item>
+        <!-- Icon-sized, so icon + label fit the 56dp bar -->
+        <item name="android:height">24dp</item>
     </style>
 
     <!-- Round avatar in the top bar -->
