@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import com.google.firebase.messaging.FirebaseMessaging
 import com.murari.careerpolitics.config.AppConfig
 import com.murari.careerpolitics.util.Logger
+import com.murari.careerpolitics.util.UserSession
 import com.murari.careerpolitics.util.network.ApiClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -31,6 +32,7 @@ object PushNotificationService {
     private const val PREFS = "push_prefs"
     private const val KEY_REGISTERED_USER_ID = "registered_user_id"
     private const val KEY_REGISTERED_TOKEN = "registered_token"
+    private const val KEY_PENDING_UNREGISTER = "pending_unregister"
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -85,15 +87,29 @@ object PushNotificationService {
                         body = JSONObject().put("fcm_token", token)
                     )
                     Logger.d(TAG, "Device unregistration response: ${response.code}")
-                } catch (e: Exception) {
-                    // If this fails (e.g. offline) the token moves to whoever signs in next
-                    Logger.e(TAG, "Error unregistering device", e)
-                } finally {
-                    // Forget the registration either way so the next sign-in registers again
+                    if (!response.isSuccess) error("HTTP ${response.code}")
                     prefs(context).edit { clear() }
+                } catch (e: Exception) {
+                    // Offline, say: tried again at the next start (pushes meanwhile are dropped on the phone)
+                    Logger.w(TAG, "Couldn't unregister the device; will retry", e)
+                    prefs(context).edit {
+                        clear()
+                        putBoolean(KEY_PENDING_UNREGISTER, true)
+                    }
                 }
             }
         }
+    }
+
+    /** A sign-out whose unregistering failed: try again (at app start, while still signed out). */
+    fun retryPendingUnregister(context: Context) {
+        if (!prefs(context).getBoolean(KEY_PENDING_UNREGISTER, false)) return
+        if (UserSession.userId(context) != null) {
+            // Someone signed in meanwhile: their registration took the token over
+            prefs(context).edit { remove(KEY_PENDING_UNREGISTER) }
+            return
+        }
+        unregisterDevice(context)
     }
 
     /**

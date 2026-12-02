@@ -68,6 +68,7 @@ class ImageViewerActivity : ComponentActivity() {
         setContent {
             CareerPoliticsTheme {
                 ImageViewer(
+                    description = intent.getStringExtra(EXTRA_DESCRIPTION)?.takeIf { it.isNotBlank() },
                     url = url,
                     onClose = ::finish,
                     onShare = { share(url) },
@@ -88,9 +89,10 @@ class ImageViewerActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_URL = "url"
+        private const val EXTRA_DESCRIPTION = "description"
 
-        fun newIntent(context: Context, url: String) =
-            Intent(context, ImageViewerActivity::class.java).putExtra(EXTRA_URL, url)
+        fun newIntent(context: Context, url: String, description: String? = null) =
+            Intent(context, ImageViewerActivity::class.java).putExtra(EXTRA_URL, url).putExtra(EXTRA_DESCRIPTION, description)
     }
 }
 
@@ -99,7 +101,13 @@ private const val DOUBLE_TAP_SCALE = 2.5f
 private const val MAX_IMAGE_SIZE_PX = 2048
 
 @Composable
-private fun ImageViewer(url: String, onClose: () -> Unit, onShare: () -> Unit, onSave: () -> Unit) {
+private fun ImageViewer(
+    url: String,
+    description: String?,
+    onClose: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit
+) {
     // null = loading; Result.failure = couldn't load
     val image by produceState<Result<Bitmap>?>(initialValue = null, url) {
         value = withContext(Dispatchers.IO) {
@@ -152,7 +160,8 @@ private fun ImageViewer(url: String, onClose: () -> Unit, onShare: () -> Unit, o
             result.isFailure -> Text(stringResource(R.string.image_viewer_error), color = Color.White)
             else -> Image(
                 bitmap = result.getOrThrow().asImageBitmap(),
-                contentDescription = null,
+                // The article image's alt text; a generic label without one
+                contentDescription = description ?: stringResource(R.string.image_viewer_image),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()

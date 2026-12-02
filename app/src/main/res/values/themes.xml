@@ -43,6 +43,14 @@
         <item name="android:height">24dp</item>
     </style>
 
+    <!-- Tab labels: the selected one bold (with its bolder outline icon), the others regular -->
+    <style name="TextAppearance.CareerPolitics.Tab" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">11sp</item>
+    </style>
+    <style name="TextAppearance.CareerPolitics.Tab.Active">
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <!-- Round avatar in the top bar -->
     <style name="ShapeAppearance.CareerPolitics.Circle" parent="">
         <item name="cornerFamily">rounded</item>

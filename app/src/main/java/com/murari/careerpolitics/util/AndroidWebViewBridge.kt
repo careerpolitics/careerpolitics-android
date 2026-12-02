@@ -1,6 +1,7 @@
 package com.murari.careerpolitics.util
 
 import android.content.*
+import androidx.core.app.NotificationManagerCompat
 import android.widget.Toast
 import com.murari.careerpolitics.activities.VideoPlayerActivity
 import com.murari.careerpolitics.events.VideoPlayerPauseEvent
@@ -69,6 +70,7 @@ class AndroidWebViewBridge(
 
     // Share plain text via Android share sheet
     fun shareText(text: String) {
+        Analytics.event("share", "page" to "web")
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             putExtra(Intent.EXTRA_TEXT, text)
             type = "text/plain"
@@ -101,6 +103,7 @@ class AndroidWebViewBridge(
     // User login bridge — the platform sends this on every page load while signed in
     fun userLoginMessage(message: String) {
         try {
+            Analytics.setSignedIn(true)
             val userData = JSONObject(message)
             val userId = userData.optString("id", "")
             if (userId.isBlank()) return
@@ -115,7 +118,10 @@ class AndroidWebViewBridge(
                 isTrusted = userData.optBoolean("trusted", false)
             )
             val signedIn = UserSession.save(context, profile)
+            // The user's light/dark setting (also sent with the colour-mode message by newer site versions)
+            val theme = AppTheme.fromBodyClass(userData.optStringOrNull("config_body_class"))
             scope.launch {
+                theme?.let { AppTheme.update(context, it) }
                 if (signedIn) onUserSignedIn()
                 onUserInfo(signedIn)
             }
@@ -133,14 +139,19 @@ class AndroidWebViewBridge(
         try {
             UserSession.clear(context) ?: return
             Logger.d(LOG_TAG, "User signed out")
+            Analytics.setSignedIn(false)
 
             PushNotificationService.unregisterDevice(context)
+            // The previous user's notifications go too (a Reply on one would post as the next person)
+            NotificationManagerCompat.from(context).cancelAll()
             AppShortcuts.removeConversations(context)
             // Saved copies are the previous user's reading list
             OfflineArticles.clear(context)
 
             scope.launch {
                 terminatePodcast()
+                // No setting when signed out: follow the phone, as the site does
+                AppTheme.update(context, AppTheme.Preference.SYSTEM)
                 onUserInfo(true)
             }
         } catch (e: Exception) {

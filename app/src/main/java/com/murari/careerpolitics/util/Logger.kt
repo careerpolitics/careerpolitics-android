@@ -46,7 +46,8 @@ object Logger {
 
         if (throwable != null) {
             Log.w(logTag, message, throwable)
-            logToCrashReporting(tag, message, throwable, severity = "WARNING")
+            // Expected failures (offline, a page's odd message): a breadcrumb for the next crash, not a report
+            logBreadcrumb(tag, message, throwable)
         } else {
             Log.w(logTag, message)
         }
@@ -58,7 +59,9 @@ object Logger {
 
         if (throwable != null) {
             Log.e(logTag, message, throwable)
-            logToCrashReporting(tag, message, throwable, severity = "ERROR")
+            // Network trouble is normal on phones: not worth a crash report
+            if (throwable.isNetworkError()) logBreadcrumb(tag, message, throwable)
+            else logToCrashReporting(tag, message, throwable, severity = "ERROR")
         } else {
             Log.e(logTag, message)
         }
@@ -73,6 +76,18 @@ object Logger {
             logToCrashReporting(tag, message, throwable, severity = "FATAL")
         } else {
             Log.wtf(logTag, message)
+        }
+    }
+
+    private fun Throwable.isNetworkError(): Boolean =
+        generateSequence(this) { it.cause }.take(5).any { it is java.io.IOException }
+
+    private fun logBreadcrumb(tag: String, message: String, throwable: Throwable) {
+        if (!BuildConfig.ENABLE_CRASHLYTICS) return
+        try {
+            FirebaseCrashlytics.getInstance().log("$tag: $message (${throwable.javaClass.simpleName})")
+        } catch (e: Exception) {
+            Log.e(formatTag("Logger"), "Crash reporting failed", e)
         }
     }
 

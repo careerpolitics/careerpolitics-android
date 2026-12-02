@@ -51,13 +51,15 @@
                 android:background="@color/surface"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="12dp"
+                android:paddingStart="4dp"
                 android:paddingEnd="4dp">
 
+                <!-- 48dp touch target, 32dp picture (contentPadding keeps the circle on the picture) -->
                 <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/top_bar_avatar"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    app:contentPadding="8dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/top_bar_open_menu"
                     android:scaleType="centerCrop"
@@ -253,7 +255,8 @@
                 android:layout_height="1dp"
                 android:background="@color/divider" />
 
-            <!-- bottom_chrome pads for the system navigation bar -->
+            <!-- bottom_chrome pads for the system navigation bar; MainActivity stops this view padding
+                 itself for it too (BottomNavigationView always does, whatever its attributes say) -->
             <!-- Flat bar (no Material 3 tint or pill), 56dp instead of Material 3's 80dp -->
             <com.google.android.material.bottomnavigation.BottomNavigationView
                 android:id="@+id/bottom_nav"
@@ -267,9 +270,10 @@
                 app:itemPaddingBottom="6dp"
                 app:itemPaddingTop="6dp"
                 app:itemTextColor="@color/bottom_nav_item"
+                app:itemTextAppearanceActive="@style/TextAppearance.CareerPolitics.Tab.Active"
+                app:itemTextAppearanceInactive="@style/TextAppearance.CareerPolitics.Tab"
                 app:labelVisibilityMode="labeled"
-                app:menu="@menu/bottom_nav"
-                app:paddingBottomSystemWindowInsets="false" />
+                app:menu="@menu/bottom_nav" />
         </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>

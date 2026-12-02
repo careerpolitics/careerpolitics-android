@@ -37,6 +37,13 @@ class CustomWebChromeClient(
         listener.onHideFullscreen()
     }
 
+    // The page's "leave this page?" (a mock test's beforeunload): the app asks itself before every way out (back,
+    // ✕, a notification), so WebView's own unstyled dialog would be a second prompt
+    override fun onJsBeforeUnload(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult?): Boolean {
+        result?.confirm()
+        return true
+    }
+
     interface CustomListener {
         /** `<input type=file>`: must eventually call [filePathCallback] (with `null` on cancel). */
         fun showFileChooser(filePathCallback: ValueCallback<Array<Uri>>, params: FileChooserParams?)

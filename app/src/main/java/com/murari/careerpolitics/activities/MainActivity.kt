@@ -10,7 +10,11 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.app.NotificationManagerCompat
+import com.google.android.material.snackbar.Snackbar
+import com.murari.careerpolitics.BuildConfig
 import com.murari.careerpolitics.config.AppConfig
+import com.murari.careerpolitics.util.Analytics
 import com.murari.careerpolitics.util.Logger
 import com.murari.careerpolitics.util.IntentHandler
 import com.murari.careerpolitics.util.WebViewManager
@@ -52,6 +56,7 @@ import com.murari.careerpolitics.media.PodcastPlayer
 import com.murari.careerpolitics.media.PodcastService
 import com.murari.careerpolitics.ui.OpenUrlResult
 import com.murari.careerpolitics.ui.image.ImageViewerActivity
+import com.murari.careerpolitics.services.NotificationGroupManager
 import com.murari.careerpolitics.ui.search.SearchActivity
 import com.murari.careerpolitics.util.AppShortcuts
 import com.murari.careerpolitics.util.CoverImageUploader
@@ -65,6 +70,7 @@ import com.murari.careerpolitics.ui.shell.NowPlayingSheet
 import com.murari.careerpolitics.ui.theme.CareerPoliticsTheme
 import com.murari.careerpolitics.util.AndroidWebViewBridge
 import com.murari.careerpolitics.util.AppPreferences
+import com.murari.careerpolitics.util.AppTheme
 import com.murari.careerpolitics.util.Downloads
 import com.murari.careerpolitics.util.ExternalLinks
 import com.murari.careerpolitics.util.UserSession
@@ -134,10 +140,19 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     private var avatarBitmap: Bitmap? = null
     private var focusedPage = false // sign-in / editor / other sites: back + title, no tabs
     private var insetPage = false // other sites: the page sits between the bars
+    private var sheetOpen = false // a page's bottom sheet: no pull-to-refresh while it's open
+    private val tabLastUrl = mutableMapOf<Int, String>() // the last page seen in the Jobs / Mock Exams tabs
+    private var mockTestPage = false // a mock test in progress: focused, screen on, back asks first
     private var barsHidden = false
     private var scrollTravel = 0
     private var offline = false
+    // Went offline: when the connection is back (validated), the page is reloaded or refreshed
+    private var reconnectPending = false
+    // "Back online · Tap to refresh" is showing for a page that came from the cache
+    private var refreshOffered = false
     private var hideBackOnlineJob: Job? = null
+    // Saving Reading List articles for offline; stops while the app is in the background
+    private var offlineSyncJob: Job? = null
     private var lastHistoryUrl: String? = null
     private var siteDark = false
     // Signed out: the previous user's pages leave the history once the next page shows
@@ -166,7 +181,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val file = cameraImageFile
         cameraImageFile = null
-        if (saved && file != null) {
+        if (saved && file != null && filePathCallback == null) {
+            // Android closed the app while the camera was open: the page that asked for the photo is gone
+            Toast.makeText(this, R.string.camera_photo_lost, Toast.LENGTH_LONG).show()
+            file.delete()
+        } else if (saved && file != null) {
             deliverFiles(arrayOf(cameraFileUri(file)))
         } else {
             file?.delete()
@@ -200,6 +219,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         override fun handleOnBackPressed() = goBackInWebView()
     }
 
+    // During a mock test, back (or the bar's back arrow) asks first: the timer keeps running
+    private val mockTestBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = confirmLeaveMockTest()
+    }
+
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) initializePushNotifications()
@@ -221,6 +245,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             applyEdgeToEdgeInsets()
 
             onBackPressedDispatcher.addCallback(this, webBackCallback)
+            onBackPressedDispatcher.addCallback(this, mockTestBackCallback)
             // Added later = higher priority: back leaves video fullscreen before navigating
             onBackPressedDispatcher.addCallback(this, fullscreenBackCallback)
             onBackPressedDispatcher.addCallback(this, drawerBackCallback)
@@ -239,6 +264,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             refreshUser()
             refreshNavigationLinks()
 
+            savedInstanceState?.getString(STATE_CAMERA_FILE)?.let { cameraImageFile = java.io.File(it) }
+            if (savedInstanceState?.containsKey(STATE_COVER_RATIO) == true) {
+                pendingCoverRatio = savedInstanceState.getFloat(STATE_COVER_RATIO)
+            }
             val reloadUrl = savedInstanceState?.getString(STATE_RELOAD_URL)
             // Like the web: the home feed first; signing in is the site's own flow (Account ► Log in)
             when {
@@ -247,7 +276,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
                 !handleIncomingIntent(intent) -> it.webView.loadUrl(AppConfig.baseUrl)
             }
             updateBackCallback()
-            AppShortcuts.publish(this)
+            // The launcher keeps them: published again only after an update (5 system calls on every start before)
+            if (AppPreferences.shortcutsVersion(this) != BuildConfig.VERSION_CODE) {
+                AppShortcuts.publish(this)
+                AppPreferences.setShortcutsVersion(this, BuildConfig.VERSION_CODE)
+            }
 
             // Don't hold the splash forever if the first page is slow or fails
             lifecycleScope.launch {
@@ -287,6 +320,13 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             updatePullToRefreshEnabled()
             insets
         }
+        // BottomNavigationView always pads itself for the system bars (its own insets listener ignores
+        // paddingBottomSystemWindowInsets). bottom_chrome and the content view already do, so without this
+        // the tabs sat a whole gesture area too high (and too narrow in landscape).
+        ViewCompat.setOnApplyWindowInsetsListener(b.bottomNav) { view, insets ->
+            view.updatePadding(left = 0, right = 0, bottom = 0)
+            insets
+        }
     }
 
     // ------------------------------------------------------------------
@@ -303,7 +343,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         }
         // Focused pages (sign-in, editor) opened straight from a shortcut have nothing behind them
         b.focusedBack.setOnClickListener {
-            if (webBackCallback.isEnabled) onBackPressedDispatcher.onBackPressed() else loadSitePath("")
+            if (mockTestBackCallback.isEnabled || webBackCallback.isEnabled) onBackPressedDispatcher.onBackPressed()
+            else loadSitePath("")
         }
 
         // Bars change height (mini-player, offline bar, focused bar): keep the page's room in sync
@@ -389,8 +430,14 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         refreshUser()
         if (userChanged) {
             refreshNavigationLinks() // some links are for signed-in users only
-            if (UserSession.userId(this) == null) forgetSignedInPages()
-            lifecycleScope.launch { OfflineArticles.syncIfDue(this@MainActivity, force = true) }
+            if (UserSession.userId(this) == null) {
+                forgetSignedInPages()
+            } else {
+                // Signed in or switched account: nothing cached before may be shown offline to this user
+                webViewManager?.clearCache()
+                OfflineArticles.clear(this)
+            }
+            startOfflineSync(force = true)
         }
     }
 
@@ -419,7 +466,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
                 lifecycleScope.launch {
                     val sizePx = (AVATAR_SIZE_DP * resources.displayMetrics.density).roundToInt()
                     val bitmap = withContext(Dispatchers.IO) {
-                        RemoteImages.load(avatarUrl, sizePx)?.let(RemoteImages::circleCrop)
+                        RemoteImages.loadCached(java.io.File(cacheDir, AVATAR_CACHE_DIR), avatarUrl, sizePx)
+                            ?.let(RemoteImages::circleCrop)
                     }
                     if (bitmap != null && avatarUrlShown == avatarUrl) {
                         avatarBitmap = bitmap
@@ -466,22 +514,26 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         val bottomNav = binding?.bottomNav ?: return
         bottomNav.setOnItemSelectedListener { item ->
             if (syncingBottomNav) return@setOnItemSelectedListener true
+            Analytics.event("tab_select", "tab" to resources.getResourceEntryName(item.itemId).removePrefix("nav_"))
             when (item.itemId) {
                 R.id.nav_home -> { loadSitePath(""); true }
                 // Offline it opens from the cache (kept fresh by OfflineArticles), like any page
                 R.id.nav_reading_list -> { loadSitePath("readinglist"); true }
                 // The editor is a focused page (no tabs), so the selection stays where it was
                 R.id.nav_post -> { loadSitePath("new"); false }
-                R.id.nav_mock_exams -> { binding?.webView?.loadUrl(mockExamsUrl()); true }
-                R.id.nav_jobs -> { binding?.webView?.loadUrl(jobsUrl()); true }
+                // Back where you were in that tab (filters, a job page), like other apps' tabs
+                R.id.nav_mock_exams -> { binding?.webView?.loadUrl(tabLastUrl[item.itemId] ?: mockExamsUrl()); true }
+                R.id.nav_jobs -> { binding?.webView?.loadUrl(tabLastUrl[item.itemId] ?: jobsUrl()); true }
                 else -> false
             }
         }
         bottomNav.setOnItemReselectedListener { item ->
             val url = binding?.webView?.url.orEmpty()
-            val onTabPage = AppConfig.isValidAppUrl(url) && tabForPath(pathOf(url)) == item.itemId
+            // On the tab's own page: to the top; on one of its pages (a job, a result): back to the tab's page
+            val onTabRoot = AppConfig.isValidAppUrl(url) && pathOf(url) == pathOf(tabRootUrl(item.itemId))
+            tabLastUrl.remove(item.itemId)
             when {
-                onTabPage -> scrollPageToTop()
+                onTabRoot -> scrollPageToTop()
                 item.itemId == R.id.nav_home -> loadSitePath("")
                 item.itemId == R.id.nav_reading_list -> loadSitePath("readinglist")
                 item.itemId == R.id.nav_mock_exams -> binding?.webView?.loadUrl(mockExamsUrl())
@@ -490,12 +542,23 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         }
     }
 
-    private fun tabForPath(path: String): Int? = when {
-        path.isEmpty() -> R.id.nav_home
-        path.startsWith("/readinglist") -> R.id.nav_reading_list
-        pathOf(mockExamsUrl()).let { it.isNotEmpty() && path.startsWith(it) } -> R.id.nav_mock_exams
-        pathOf(jobsUrl()).let { it.isNotEmpty() && path.startsWith(it) } -> R.id.nav_jobs
-        else -> null
+    // The tab's own page or one below it (not /jobseeker for /jobs)
+    private fun tabForPath(path: String): Int? {
+        fun under(root: String) = root.isNotEmpty() && (path == root || path.startsWith("$root/"))
+        return when {
+            path.isEmpty() -> R.id.nav_home
+            under("/readinglist") -> R.id.nav_reading_list
+            under(pathOf(mockExamsUrl())) -> R.id.nav_mock_exams
+            under(pathOf(jobsUrl())) -> R.id.nav_jobs
+            else -> null
+        }
+    }
+
+    private fun tabRootUrl(tab: Int): String = when (tab) {
+        R.id.nav_reading_list -> AppConfig.url("readinglist")
+        R.id.nav_mock_exams -> mockExamsUrl()
+        R.id.nav_jobs -> jobsUrl()
+        else -> AppConfig.baseUrl
     }
 
     /** Highlights the tab for the current page (other pages keep the tab you came from). */
@@ -503,6 +566,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         val bottomNav = binding?.bottomNav ?: return
         val url = binding?.webView?.url?.takeIf { AppConfig.isValidAppUrl(it) } ?: return
         val tab = tabForPath(pathOf(url)) ?: return
+        // Remembered for coming back to this tab (not a test in progress: that's resumed from the list)
+        if (tab == R.id.nav_jobs || tab == R.id.nav_mock_exams) {
+            if (isMockTestUrl(url)) tabLastUrl.remove(tab) else tabLastUrl[tab] = url
+        }
         if (bottomNav.selectedItemId != tab) {
             syncingBottomNav = true
             bottomNav.selectedItemId = tab
@@ -532,6 +599,17 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         val title = if (external) url?.toUri()?.host else focusedTitleFor(url)?.let(::getString)
         focusedPage = title != null
         b.focusedTitle.text = title
+        if (url != null && AppConfig.isValidAppUrl(url)) {
+            Analytics.page(pathOf(url))
+            if (pathOf(url) == "/notifications") offerToTurnOnNotifications()
+        }
+        val mockTest = !external && isMockTestUrl(url)
+        if (mockTestPage != mockTest) {
+            mockTestPage = mockTest
+            // A test takes up to a few hours of reading: the screen stays on (only while this page shows)
+            b.webView.keepScreenOn = mockTest
+            mockTestBackCallback.isEnabled = mockTest
+        }
         if (insetPage != external) {
             insetPage = external
             val params = b.swipeRefresh.layoutParams as ConstraintLayout.LayoutParams
@@ -549,8 +627,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         val path = pathOf(url)
         return when {
             path == "/new" || path.startsWith("/new/") -> R.string.focused_create_post
+            path == pathOf(jobsUrl()) + "/new" -> R.string.focused_suggest_job
+            path.startsWith(pathOf(jobsUrl()) + "/") && path.endsWith("/edit") -> R.string.focused_edit_job
             path.endsWith("/edit") -> R.string.focused_edit_post
             path == "/signout_confirm" -> R.string.focused_sign_out
+            isMockTestUrl(url) -> R.string.focused_mock_test
             path == "/users/sign_up" || (path == "/enter" && url.toUri().getQueryParameter("state") == "new-user") ->
                 R.string.focused_create_account
             AUTH_PATH_PREFIXES.any { path.startsWith(it) } -> R.string.focused_log_in
@@ -558,11 +639,32 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         }
     }
 
+    // The page of a test being taken: /mock_exams/<slug>/attempts/<id> (not its results)
+    private fun isMockTestUrl(url: String?): Boolean =
+        url != null && AppConfig.isValidAppUrl(url) && MOCK_TEST_PATH.matches(pathOf(url))
+
+    /** [leave]: where to go instead of back (a notification or link that arrived during the test). */
+    private fun confirmLeaveMockTest(leave: (() -> Unit)? = null) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.mock_test_leave_title)
+            .setMessage(R.string.mock_test_leave_message)
+            .setNegativeButton(R.string.mock_test_leave_stay, null)
+            .setPositiveButton(R.string.mock_test_leave_confirm) { _, _ ->
+                when {
+                    leave != null -> leave()
+                    binding?.webView?.canGoBack() == true -> goBackInWebView()
+                    else -> loadSitePath("mock_exams")
+                }
+            }
+            .show()
+    }
+
     /** Which bars show (focused page, keyboard), then the page's room for them. */
     private fun updateChrome() {
         val b = binding ?: return
         b.topBar.isVisible = !focusedPage
-        b.focusedBar.isVisible = focusedPage
+        // A mock test has its own header (✕, title, timer); the app's bar would be a second one
+        b.focusedBar.isVisible = focusedPage && !mockTestPage
         val showTabs = !focusedPage && !keyboardVisible
         b.bottomNav.isVisible = showTabs
         b.bottomDivider.isVisible = showTabs
@@ -658,41 +760,86 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         runOnUiThread { updateOfflineState() }
     }
 
-    private fun updateOfflineState() {
-        val b = binding ?: return
-        val nowOffline = NetworkUtils.isOffline(this)
-        val wasOffline = offline
-        offline = nowOffline
+    private fun updateOfflineState(): Boolean {
+        val b = binding ?: return false
+        // Offline = no network at all. A network Android hasn't validated (weak signal, captive portal, one
+        // that blocks the check) isn't announced as offline; pages that fail there come from the cache.
+        val noNetwork = NetworkUtils.hasNoNetwork(this)
+        offline = noNetwork
         when {
-            nowOffline -> {
+            noNetwork -> {
                 hideBackOnlineJob?.cancel()
+                refreshOffered = false
+                reconnectPending = true
                 b.offlineBar.setBackgroundColor(getColor(R.color.offline_bar))
                 b.offlineBarIcon.isVisible = true
                 b.offlineBarText.setText(R.string.offline_bar)
+                b.offlineBar.setOnClickListener(null)
+                b.offlineBar.isClickable = false
                 b.offlineBar.isVisible = true
             }
-            wasOffline -> {
-                b.offlineBar.setBackgroundColor(getColor(R.color.online_bar))
-                b.offlineBarIcon.isVisible = false
-                b.offlineBarText.setText(R.string.back_online)
-                b.offlineBar.isVisible = true
-                reloadAfterReconnect()
-                hideBackOnlineJob?.cancel()
-                hideBackOnlineJob = lifecycleScope.launch {
-                    delay(BACK_ONLINE_BAR_MS)
-                    binding?.offlineBar?.isVisible = false
-                }
-                lifecycleScope.launch { OfflineArticles.syncIfDue(this@MainActivity) }
+            // Back, and the internet works again (validated): only then reload, or it would fail again
+            reconnectPending && NetworkUtils.isOnline(this) -> {
+                reconnectPending = false
+                val stale = reloadAfterReconnect()
+                showBackOnline(offerRefresh = stale)
+                startOfflineSync()
+                return true
             }
-            hideBackOnlineJob?.isActive != true -> b.offlineBar.isVisible = false
+            // Network back but not validated yet: drop the offline bar, wait for validation
+            hideBackOnlineJob?.isActive != true && !refreshOffered -> b.offlineBar.isVisible = false
+        }
+        return false
+    }
+
+    private fun showBackOnline(offerRefresh: Boolean) {
+        val b = binding ?: return
+        hideBackOnlineJob?.cancel()
+        refreshOffered = offerRefresh
+        b.offlineBar.setBackgroundColor(getColor(R.color.online_bar))
+        b.offlineBarIcon.isVisible = false
+        b.offlineBarText.setText(if (offerRefresh) R.string.back_online_refresh else R.string.back_online)
+        b.offlineBar.isVisible = true
+        if (offerRefresh) {
+            // Stays until tapped or the next page
+            b.offlineBar.setOnClickListener {
+                refreshOffered = false
+                b.offlineBar.isVisible = false
+                b.webView.reload()
+            }
+        } else {
+            b.offlineBar.setOnClickListener(null)
+            b.offlineBar.isClickable = false
+            hideBackOnlineJob = lifecycleScope.launch {
+                delay(BACK_ONLINE_BAR_MS)
+                binding?.offlineBar?.isVisible = false
+            }
         }
     }
 
-    /** Back online: the offline page or a saved copy is replaced by the real page. */
-    private fun reloadAfterReconnect() {
-        if (rendererGone) return
-        val webView = binding?.webView ?: return
-        webViewManager?.webViewClient?.reloadAfterReconnect(webView)
+    /**
+     * Back online: the offline page or a saved copy is replaced by the real page. A page that came from
+     * the cache is reloaded if you haven't started reading it (still at the top).
+     * @return `true` if it came from the cache and you're reading it: offer a refresh instead.
+     */
+    private fun reloadAfterReconnect(): Boolean {
+        if (rendererGone || mockTestPage) return false
+        val webView = binding?.webView ?: return false
+        return when (webViewManager?.webViewClient?.reloadAfterReconnect(webView)) {
+            CustomWebViewClient.Reconnect.STALE -> if (webView.scrollY < RELOAD_IF_SCROLLED_LESS_THAN_PX) {
+                webView.reload()
+                false
+            } else {
+                true
+            }
+            else -> false
+        }
+    }
+
+    /** Saves the Reading List for offline when due (Wi-Fi, every few hours, or [force]d on a change of user). */
+    private fun startOfflineSync(force: Boolean = false) {
+        if (!force && offlineSyncJob?.isActive == true) return
+        offlineSyncJob = lifecycleScope.launch { OfflineArticles.syncIfDue(this@MainActivity, force) }
     }
 
     private var keyboardVisible = false
@@ -701,8 +848,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     // meant for its own scrolling: no pull-to-refresh while typing or on editor pages
     private fun updatePullToRefreshEnabled() {
         val path = binding?.webView?.url?.takeIf { AppConfig.isValidAppUrl(it) }?.toUri()?.path.orEmpty()
-        val editing = path.startsWith("/new") || path.trimEnd('/').endsWith("/edit")
-        binding?.swipeRefresh?.isEnabled = !keyboardVisible && !editing && !focusedPage
+        val editing = path.startsWith("/new") || path.trimEnd('/').endsWith("/new") || path.trimEnd('/').endsWith("/edit")
+        binding?.swipeRefresh?.isEnabled = !keyboardVisible && !editing && !focusedPage && !sheetOpen
     }
 
     private fun setupPullToRefresh() {
@@ -711,8 +858,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         swipeRefresh.setOnChildScrollUpCallback { _, _ -> (binding?.webView?.scrollY ?: 0) > 0 }
         swipeRefresh.setOnRefreshListener {
             val webView = binding?.webView ?: return@setOnRefreshListener
-            // On the offline page, retry the page that failed (the entry behind it)
-            if (webView.url == AppConfig.OFFLINE_PAGE_URL && webView.canGoBack()) webView.goBack() else webView.reload()
+            // On the offline page or a saved copy, retry the real page (the entry behind it)
+            val client = webViewManager?.webViewClient
+            if (client?.reloadAfterReconnect(webView) != CustomWebViewClient.Reconnect.RELOADED) webView.reload()
         }
     }
 
@@ -835,8 +983,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     private fun dismissSplashScreen() {
         if (isSplashScreenReady) return
         isSplashScreenReady = true
-        // No prompt here (it's asked at sign-in); just subscribe if notifications are allowed
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        // Signed in: ask (with an explanation, not too often), also people who signed in before this version and
+        // were never asked; signed out: just subscribe if notifications are allowed
+        if (UserSession.userId(this) != null) {
+            requestNotificationPermissionIfNeeded()
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -845,18 +996,24 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
     }
 
     /**
-     * The site's own light/dark theme (`update_color_mode`), which can differ from the system
-     * setting. Colours match the site's theme-color meta (#ffffff light, #000000 dark).
+     * The site applied its light/dark theme (`update_color_mode`). The app follows the user's setting
+     * ([preference], see AppTheme), which recreates this screen if it changed; until then the page
+     * background follows the page.
      */
-    private fun applySiteColorMode(isDark: Boolean) {
+    private fun applySiteColorMode(isDark: Boolean, preference: String?) {
         if (rendererGone) return
         siteDark = isDark
-        val background = if (isDark) Color.BLACK else Color.WHITE
-        binding?.root?.setBackgroundColor(background) // shows behind the transparent system bars
+        AppTheme.fromSitePreference(preference)?.let { AppTheme.update(this, it) }
+        // The site's own page colours (light grey / black) behind the page and under hidden bars
+        val background = if (isDark) Color.BLACK else getColor(R.color.page_background_light)
+        binding?.root?.setBackgroundColor(background)
         binding?.webView?.setBackgroundColor(background)
+        // Icons follow the app's own mode, like the status-bar strip and the bars behind them: never
+        // white on white (or black on black) while the page and the app briefly differ
+        val appDark = AppTheme.isNight(resources.configuration)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !isDark
-            isAppearanceLightNavigationBars = !isDark
+            isAppearanceLightStatusBars = !appDark
+            isAppearanceLightNavigationBars = !appDark
         }
     }
 
@@ -902,21 +1059,51 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         return AppConfig.baseUrl
     }
 
+    /**
+     * Signed in (or signing in): asks for the notification permission with a short explanation first. Not
+     * again within [NOTIFICATION_ASK_INTERVAL_MS] after "Not now"; after that the notifications page offers it.
+     */
     private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val permission = Manifest.permission.POST_NOTIFICATIONS
-            when {
-                ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED ->
-                    initializePushNotifications()
-
-                shouldShowRequestPermissionRationale(permission) ->
-                    requestNotificationPermissionLauncher.launch(permission)
-
-                else -> requestNotificationPermissionLauncher.launch(permission)
-            }
-        } else {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             initializePushNotifications()
+            return
         }
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
+            initializePushNotifications()
+            return
+        }
+        val askedAt = AppPreferences.notificationAskedAt(this)
+        if (askedAt != 0L && System.currentTimeMillis() - askedAt < NOTIFICATION_ASK_INTERVAL_MS) return
+        AppPreferences.setNotificationAskedAt(this, System.currentTimeMillis())
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.notification_permission_title)
+            .setMessage(R.string.notification_permission_message)
+            .setNegativeButton(R.string.notification_permission_not_now, null)
+            .setPositiveButton(R.string.notification_permission_allow) { _, _ ->
+                requestNotificationPermissionLauncher.launch(permission)
+            }
+            .show()
+    }
+
+    private var offeredNotifications = false
+
+    /** On the notifications page, when the app's notifications are off: a way to turn them on (once per session). */
+    private fun offerToTurnOnNotifications() {
+        val b = binding ?: return
+        if (offeredNotifications || UserSession.userId(this) == null) return
+        if (NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        offeredNotifications = true
+        Snackbar.make(b.root, R.string.notifications_off_banner, Snackbar.LENGTH_LONG)
+            .setAnchorView(b.bottomNav)
+            .setAction(R.string.notifications_off_action) {
+                // Works for both "never asked" and "Don't allow" (on Android 13+ the switch there grants the permission)
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+            }
+            .show()
     }
 
     private fun initializePushNotifications() {
@@ -936,10 +1123,15 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         webViewManager?.setTextZoom(AppPreferences.textZoom(this)) // may have changed in Settings
         podcastPlayer.connectIfRunning() // mini-player for a podcast still playing in the background
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connectivityCallback)
-        updateOfflineState()
-        // Came back online while in the background: no "Back online" bar, but no stale offline page either
-        if (!offline) reloadAfterReconnect()
-        lifecycleScope.launch { OfflineArticles.syncIfDue(this@MainActivity) } // on Wi-Fi, every few hours
+        // Came back online while in the background: handled like any reconnect; otherwise make sure no
+        // offline page is left from a failed load
+        val reconnected = updateOfflineState()
+        if (!reconnected && !offline && NetworkUtils.isOnline(this)) {
+            val client = webViewManager?.webViewClient
+            val webView = binding?.webView
+            if (client != null && webView != null && !rendererGone && !mockTestPage) client.reloadAfterReconnect(webView)
+        }
+        startOfflineSync() // on Wi-Fi, every few hours
         if (!rendererGone) {
             binding?.webView?.let {
                 it.onResume()
@@ -950,6 +1142,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
 
     override fun onStop() {
         super.onStop()
+        // The off-screen saver would stall in the background (timers paused): stop, finish next time
+        offlineSyncJob?.cancel()
         ExternalLinks.releaseWarmUp(this)
         try {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connectivityCallback)
@@ -980,6 +1174,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         super.onSaveInstanceState(outState)
         val url = if (rendererGone) urlToReloadAfterRendererGone else binding?.webView?.url
         url?.takeIf { AppConfig.isValidAppUrl(it) }?.let { outState.putString(STATE_RELOAD_URL, it) }
+        // The camera or photo picker may outlive this process
+        cameraImageFile?.let { outState.putString(STATE_CAMERA_FILE, it.absolutePath) }
+        pendingCoverRatio?.let { outState.putFloat(STATE_COVER_RATIO, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -987,6 +1184,13 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         setIntent(intent)
         if (rendererGone) return
 
+        // A notification, link or shortcut during a mock test: ask first (the timer keeps running)
+        val opensPage = intent.data != null || intent.getStringExtra("url") != null ||
+            intent.action == AppShortcuts.ACTION_SEARCH || intent.action == Intent.ACTION_SEND
+        if (mockTestPage && opensPage) {
+            confirmLeaveMockTest { handleIncomingIntent(intent) }
+            return
+        }
         handleIncomingIntent(intent)
     }
 
@@ -1016,7 +1220,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
             host = this,
             onSiteColorModeChanged = ::applySiteColorMode,
             onNotificationCountChanged = ::showNotificationCount,
-            onOpenImage = { url -> startActivity(ImageViewerActivity.newIntent(this, url)) }
+            onOpenImage = { url, description -> startActivity(ImageViewerActivity.newIntent(this, url, description)) },
+            onSheetStateChanged = { open ->
+                sheetOpen = open
+                updatePullToRefreshEnabled()
+            },
+            onLeaveMockTest = { if (mockTestPage) confirmLeaveMockTest() }
         ).also { it.setup() }
 
         // Long-press on links and images → onCreateContextMenu
@@ -1049,12 +1258,18 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         if (url != lastHistoryUrl) {
             lastHistoryUrl = url
             scrollTravel = 0
+            if (refreshOffered) {
+                refreshOffered = false
+                binding?.offlineBar?.isVisible = false
+            }
             setBarsHidden(false, animate = false) // a new page starts with the bars shown
         }
         updatePageMode()
         syncBottomNavWithPage()
         updatePullToRefreshEnabled()
         updateOfflineState()
+        // The site marks everything read when its notifications page opens: clear the phone's too
+        if (isOnPath("notifications")) NotificationGroupManager.cancelAll(this)
     }
 
     override fun onRendererGone(webView: WebView) {
@@ -1090,7 +1305,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         val webView = binding?.webView ?: return
         // Leaving the offline page or a saved copy: skip the failed page behind it too
         val fallbackPage = webView.url == AppConfig.OFFLINE_PAGE_URL || OfflineArticles.isSavedCopy(this, webView.url)
-        if (fallbackPage && webView.canGoBackOrForward(-2)) {
+        // From a mock test's result, skip the finished test behind it
+        val history = webView.copyBackForwardList()
+        val finishedTestBehind = pathOf(webView.url).endsWith("/results") &&
+            isMockTestUrl(history.getItemAtIndex(history.currentIndex - 1)?.url)
+        if ((fallbackPage || finishedTestBehind) && webView.canGoBackOrForward(-2)) {
             webView.goBackOrForward(-2)
         } else {
             webView.goBack()
@@ -1319,16 +1538,23 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         private const val SHOW_BARS_AFTER_DP = 8
         private const val BAR_ANIMATION_MS = 220L
         private const val BACK_ONLINE_BAR_MS = 2_000L
+        private const val RELOAD_IF_SCROLLED_LESS_THAN_PX = 200
+        private const val AVATAR_CACHE_DIR = "avatars"
         private const val PULL_TO_REFRESH_DISTANCE_DP = 64
 
         // Saved when the renderer died: the URL to load in the recreated activity
         private const val STATE_RELOAD_URL = "reload_url_after_renderer_gone"
+        private const val STATE_CAMERA_FILE = "camera_image_file"
+        private const val STATE_COVER_RATIO = "cover_ratio"
+        private const val NOTIFICATION_ASK_INTERVAL_MS = 30L * 24 * 60 * 60 * 1000
 
         // cache/<CAMERA_DIR> is the FileProvider path (res/xml/file_paths.xml)
         private const val CAMERA_DIR = "camera"
         private const val CAMERA_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
         // Sign-in/sign-up pages (platform devise routes) never to return to after signing in
+        private val MOCK_TEST_PATH = Regex("^/mock_exams/[^/]+/attempts/[0-9]+$")
+
         private val AUTH_PATH_PREFIXES = listOf(
             "/enter",
             "/users/sign_in",

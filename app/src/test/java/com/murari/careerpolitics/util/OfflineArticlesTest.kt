@@ -56,4 +56,14 @@ class OfflineArticlesTest {
         assertTrue(OfflineArticles.parseReadingList("""{"result": [], "total": 0}""").isEmpty())
         assertTrue(OfflineArticles.parseReadingList("""{"error": "unauthorized"}""").isEmpty())
     }
+
+    @Test
+    fun `parses saved jobs with their PDFs`() {
+        val jobs = OfflineArticles.parseSavedJobs(
+            """[{"path":"/jobs/ssc-cgl-2026","title":"SSC CGL 2026","organization":"SSC","pdf_urls":["https://ssc.gov.in/n.pdf","http://x/a.pdf"]},{"path":"/elsewhere"}]"""
+        )
+        org.junit.Assert.assertEquals(1, jobs.size)
+        org.junit.Assert.assertEquals("/jobs/ssc-cgl-2026", jobs[0].first.path)
+        org.junit.Assert.assertEquals(listOf("https://ssc.gov.in/n.pdf"), jobs[0].second)
+    }
 }

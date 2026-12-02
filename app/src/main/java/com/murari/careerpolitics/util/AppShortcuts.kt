@@ -43,13 +43,19 @@ object AppShortcuts {
 
     fun publish(context: Context) {
         val shortcuts = listOf(
-            siteShortcut(context, "write", R.string.shortcut_write, R.drawable.ic_shortcut_write, "new", rank = 0),
+            siteShortcut(context, "write", R.string.shortcut_write, R.drawable.ic_shortcut_write, AppConfig.url("new"), rank = 0),
             shortcut(
                 context, "search", R.string.shortcut_search, R.drawable.ic_shortcut_search, rank = 1,
                 intent = Intent(ACTION_SEARCH).setClass(context, MainActivity::class.java)
             ),
-            siteShortcut(context, "notifications", R.string.shortcut_notifications, R.drawable.ic_shortcut_notifications, "notifications", rank = 2),
-            siteShortcut(context, "reading_list", R.string.shortcut_reading_list, R.drawable.ic_shortcut_reading_list, "readinglist", rank = 3)
+            // Launchers usually show the first four. Jobs and Mock tests: the same pages as the tabs (the site's
+            // navigation links)
+            siteShortcut(context, "jobs", R.string.shortcut_jobs, R.drawable.ic_shortcut_jobs,
+                NavigationLinks.urlFor(NavigationLinks.cached(context), "Jobs", "jobs"), rank = 2),
+            siteShortcut(context, "mock_exams", R.string.shortcut_mock_exams, R.drawable.ic_shortcut_mock_exams,
+                NavigationLinks.urlFor(NavigationLinks.cached(context), "Mock Exams", "mock_exams"), rank = 3),
+            siteShortcut(context, "notifications", R.string.shortcut_notifications, R.drawable.ic_shortcut_notifications, AppConfig.url("notifications"), rank = 4),
+            siteShortcut(context, "reading_list", R.string.shortcut_reading_list, R.drawable.ic_shortcut_reading_list, AppConfig.url("readinglist"), rank = 5)
         )
         try {
             shortcuts.forEach { ShortcutManagerCompat.pushDynamicShortcut(context, it) }
@@ -60,10 +66,10 @@ object AppShortcuts {
     }
 
     // ACTION_VIEW with one of our URLs → MainActivity's app-link handling opens it
-    private fun siteShortcut(context: Context, id: String, label: Int, icon: Int, path: String, rank: Int) =
+    private fun siteShortcut(context: Context, id: String, label: Int, icon: Int, url: String, rank: Int) =
         shortcut(
             context, id, label, icon, rank,
-            intent = Intent(Intent.ACTION_VIEW, AppConfig.url(path).toUri(), context, MainActivity::class.java)
+            intent = Intent(Intent.ACTION_VIEW, url.toUri(), context, MainActivity::class.java)
         )
 
     private fun shortcut(context: Context, id: String, label: Int, icon: Int, rank: Int, intent: Intent) =

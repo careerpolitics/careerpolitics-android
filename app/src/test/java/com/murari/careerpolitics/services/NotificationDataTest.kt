@@ -83,4 +83,12 @@ class NotificationDataTest {
         assertEquals("https://careerpolitics.com/post/1", result!!.url)
         assertEquals("99", result.notificationId)
     }
+
+    @Test
+    fun `reads an https picture, ignores others`() {
+        val base = mapOf("title" to "New post from Ana", "body" to "My SSC journey", "channel" to "new_posts")
+        assertEquals("https://example.com/cover.png",
+            NotificationData.fromDataPayload(base + ("image_url" to "https://example.com/cover.png"))?.imageUrl)
+        assertEquals(null, NotificationData.fromDataPayload(base + ("image_url" to "http://example.com/cover.png"))?.imageUrl)
+    }
 }

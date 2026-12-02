@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.webkit.WebView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.murari.careerpolitics.BuildConfig
@@ -15,14 +15,16 @@ import com.murari.careerpolitics.R
 import com.murari.careerpolitics.config.AppConfig
 import com.murari.careerpolitics.ui.OpenUrlResult
 import com.murari.careerpolitics.ui.theme.CareerPoliticsTheme
+import com.murari.careerpolitics.util.Analytics
 import com.murari.careerpolitics.util.AppPreferences
+import com.murari.careerpolitics.util.OfflineArticles
 import com.murari.careerpolitics.util.UserSession
 
 /**
  * App settings. Site pages it links to (account settings, sign out, policies) are returned to
  * MainActivity and opened in the WebView.
  */
-class SettingsActivity : ComponentActivity() {
+class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -44,6 +46,8 @@ class SettingsActivity : ComponentActivity() {
                     onOpenSitePage = { path ->
                         OpenUrlResult.finishWith(this, AppConfig.url(path))
                     },
+                    initialUsageStatistics = AppPreferences.usageStatistics(this),
+                    onUsageStatisticsChange = { Analytics.setEnabled(this, it) },
                     onBack = ::finish
                 )
             }
@@ -64,6 +68,8 @@ class SettingsActivity : ComponentActivity() {
             clearCache(true)
             destroy()
         }
+        // And the Reading List articles saved for offline (saved again on Wi-Fi)
+        OfflineArticles.clear(this)
 
         Toast.makeText(
             this,

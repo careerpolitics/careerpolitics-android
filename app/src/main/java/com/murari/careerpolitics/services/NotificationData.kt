@@ -16,7 +16,11 @@ data class NotificationData(
     val color: String?,
     val actions: List<NotificationAction>,
     val url: String?,
-    val notificationId: String?
+    val notificationId: String?,
+    /** A picture for the expanded notification (a post's cover image), https only. */
+    val imageUrl: String? = null,
+    /** Update without sound or vibration (more reactions on the same post). */
+    val silent: Boolean = false
 ) {
     companion object {
 
@@ -41,6 +45,7 @@ data class NotificationData(
             val color = data["color"]
             val url = data["url"]
             val notificationId = data["notification_id"]
+            val imageUrl = data["image_url"]?.takeIf { it.startsWith("https://") }
 
             // -------------------------
             // Actor / Target / Actions (malformed JSON → null / skipped)
@@ -66,7 +71,9 @@ data class NotificationData(
                 color = color,
                 actions = actions,
                 url = url,
-                notificationId = notificationId
+                notificationId = notificationId,
+                imageUrl = imageUrl,
+                silent = data["silent"] == "true"
             )
         }
     }

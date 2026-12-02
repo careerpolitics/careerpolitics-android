@@ -61,7 +61,17 @@ class NotificationCategoryTest {
     fun `all categories have non-empty channel ids`() {
         NotificationCategory.entries.forEach { category ->
             assertTrue("${category.name} has empty channelId", category.channelId.isNotEmpty())
-            assertTrue("${category.name} has empty channelName", category.channelName.isNotEmpty())
+            assertTrue("${category.name} has no channel name", category.nameRes != 0 && category.descriptionRes != 0)
         }
+    }
+
+    @Test
+    fun `new push types have their own channels`() {
+        assertEquals(NotificationCategory.JOBS, NotificationCategory.fromString("job_digest"))
+        assertEquals(NotificationCategory.JOBS, NotificationCategory.fromString("job_deadline"))
+        assertEquals(NotificationCategory.MOCK_TESTS, NotificationCategory.fromString("mock_tests"))
+        assertEquals(NotificationCategory.MOCK_TESTS, NotificationCategory.fromString("mock_exam_finish"))
+        assertEquals(NotificationCategory.NEW_POSTS, NotificationCategory.fromString("new_posts"))
+        assertEquals(NotificationCategory.DIGEST, NotificationCategory.fromString("weekly_digest"))
     }
 }

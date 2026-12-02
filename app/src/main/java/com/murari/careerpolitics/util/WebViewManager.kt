@@ -7,17 +7,20 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.os.Looper
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import com.google.android.material.color.MaterialColors
+import com.murari.careerpolitics.R
+import com.murari.careerpolitics.ui.pdf.PdfViewerActivity
 import com.murari.careerpolitics.config.AppConfig
 import com.murari.careerpolitics.webclients.CustomWebChromeClient
 import com.murari.careerpolitics.webclients.CustomWebViewClient
 import com.murari.careerpolitics.util.network.NetworkUtils
 import com.murari.careerpolitics.util.network.OfflineWebViewClient
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 
@@ -32,12 +35,19 @@ class WebViewManager(
     private val scope: CoroutineScope,
     private val chromeClientListener: CustomWebChromeClient.CustomListener,
     private val host: CustomWebViewClient.Host,
-    /** The site switched between its light and dark theme (`update_color_mode`). Main thread. */
-    private val onSiteColorModeChanged: (isDark: Boolean) -> Unit,
+    /**
+     * The site applied its light or dark theme (`update_color_mode`): [isDark] is the result, [preference]
+     * the user's setting ("light" / "dark" / "system"; `null` from older site versions). Main thread.
+     */
+    private val onSiteColorModeChanged: (isDark: Boolean, preference: String?) -> Unit,
     /** Unread notifications (`update_notification_count`). Main thread. */
     private val onNotificationCountChanged: (count: Int) -> Unit,
     /** An article image was tapped (full-size URL). Main thread. */
-    private val onOpenImage: (url: String) -> Unit
+    private val onOpenImage: (url: String, description: String) -> Unit,
+    /** A page's bottom sheet (job / test filters) opened or closed. Main thread. */
+    private val onSheetStateChanged: (open: Boolean) -> Unit = {},
+    /** The ✕ on a mock test's screen. Main thread. */
+    private val onLeaveMockTest: () -> Unit = {}
 ) {
 
     lateinit var webViewClient: OfflineWebViewClient
@@ -63,8 +73,9 @@ class WebViewManager(
     }
 
     /** Page text size in percent (Settings → Text size); 100 = the site's default. */
+    /** The app's text size choice on top of the phone's font size (Settings → Display → Font size). */
     fun setTextZoom(percent: Int) {
-        webView.settings.textZoom = percent
+        webView.settings.textZoom = (percent * webView.resources.configuration.fontScale).roundToInt()
     }
 
     /**
@@ -104,19 +115,32 @@ class WebViewManager(
     }
 
     private fun updateCacheMode() {
-        // Like LinkedIn: offline (no network, or one without working internet such as weak signal or a
-        // captive portal), pages come from the cache; pages that aren't cached still try the network.
-        val mode = if (NetworkUtils.isOffline(webView.context)) {
-            WebSettings.LOAD_CACHE_ELSE_NETWORK
-        } else {
-            WebSettings.LOAD_DEFAULT
+        // Like LinkedIn: with no network at all, pages come from the cache (pages that aren't cached still
+        // try the network). Connected but not validated (weak signal, captive portal, a network that blocks
+        // Android's check): network first, and a page that fails is retried from the cache
+        // (OfflineWebViewClient). Set right away on the main thread, so the very first page already uses it.
+        val apply = {
+            webView.settings.cacheMode = if (NetworkUtils.hasNoNetwork(webView.context)) {
+                WebSettings.LOAD_CACHE_ELSE_NETWORK
+            } else {
+                WebSettings.LOAD_DEFAULT
+            }
         }
-        webView.post { webView.settings.cacheMode = mode }
+        if (Looper.myLooper() == Looper.getMainLooper()) apply() else webView.post(apply)
     }
 
     // Links to files (PDFs, attachments) → system DownloadManager
     private fun attachDownloadListener() {
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            // PDFs (official notices) open in the app's own viewer, also when the server calls them a generic file
+            // but names them .pdf; the file name is the viewer's title. Other files go to Downloads.
+            val fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val isPdf = mimeType.equals("application/pdf", ignoreCase = true) ||
+                (mimeType.equals("application/octet-stream", ignoreCase = true) && fileName.endsWith(".pdf", ignoreCase = true))
+            if (isPdf && url.startsWith("https://", ignoreCase = true)) {
+                webView.context.startActivity(PdfViewerActivity.newIntent(webView.context, url, fileName))
+                return@setDownloadListener
+            }
             Downloads.enqueue(webView.context, url, userAgent, contentDisposition, mimeType)
         }
     }
@@ -128,18 +152,19 @@ class WebViewManager(
     private fun configureSettings() {
         WebView.setWebContentsDebuggingEnabled(AppConfig.enableWebViewDebugging)
 
-        // Theme background instead of WebView's default white: no white flash before the
-        // first page paints in dark mode
-        webView.setBackgroundColor(MaterialColors.getColor(webView, android.R.attr.colorBackground))
+        // The site's page background instead of WebView's default white: no flash before the first page
+        // paints (the app's light/dark already follows the site's setting, see AppTheme)
+        webView.setBackgroundColor(webView.context.getColor(R.color.page_background))
 
         with(webView.settings) {
             javaScriptEnabled = AppConfig.enableJavaScript
             domStorageEnabled = AppConfig.enableDomStorage
             userAgentString = AppConfig.userAgent
-            // Only so the app can open saved copies (OfflineArticles, app-private files). Web pages
-            // still can't reach file: URLs, and file pages can't read other files (both off by default).
+            // Only so the app can open saved copies (OfflineArticles: MHTML archives, which WebView opens
+            // from file: URLs only). Web pages still can't reach file: URLs, and file pages can't read other
+            // files (both off by default). No content: access, nothing needs it.
             allowFileAccess = true
-            allowContentAccess = true
+            allowContentAccess = false
             cacheMode = WebSettings.LOAD_DEFAULT
             // The site has a real dark theme; never let WebView auto-darken it
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -202,12 +227,15 @@ class WebViewManager(
                     "userLogoutMessage" -> bridge.userLogoutMessage(arg(0))
                     "videoMessage" -> bridge.videoMessage(arg(0))
                     "coverUploadMessage" -> bridge.coverUploadMessage(arg(0))
+                    // App-only (CareerPolitics pages): a bottom sheet opened / closed, the test's ✕ tapped
+                    "sheetStateMessage" -> onSheetStateChanged(arg(0) == "open")
+                    "leaveMockTestMessage" -> onLeaveMockTest()
                     else -> Logger.w(LOG_TAG, "Unknown bridge method: ${call.optString("method")}")
                 }
                 "ReactNativeWebView" -> reactNativeBridge.postMessage(arg(0))
                 // App-only messages from BRIDGE_SHIM_JS (not part of the platform's API)
                 "App" -> when (call.optString("method")) {
-                    "openImage" -> arg(0).takeIf { it.startsWith("https://") }?.let(onOpenImage)
+                    "openImage" -> arg(0).takeIf { it.startsWith("https://") }?.let { onOpenImage(it, arg(1)) }
                 }
             }
         } catch (e: Exception) {
@@ -218,7 +246,8 @@ class WebViewManager(
     /**
      * `window.ReactNativeWebView`. Because it exists, the platform posts:
      *  - `haptic` (sendHapticMessage.js)
-     *  - `update_color_mode` with `value` "dark"/"light" (applyColorMode.js), on load and on change
+     *  - `update_color_mode` with `value` "dark"/"light" and `preference` "light"/"dark"/"system"
+     *    (applyColorMode.js), on load and on change
      *  - `update_notification_count` with `count` (layouts/_top_bar.html.erb) → bottom-nav badge
      */
     private inner class ReactNativeWebViewBridge {
@@ -228,7 +257,8 @@ class WebViewManager(
                 when (message.optString("action")) {
                     "update_color_mode" -> {
                         val isDark = message.optString("value") == "dark"
-                        webView.post { onSiteColorModeChanged(isDark) }
+                        val preference = message.optString("preference").ifEmpty { null }
+                        webView.post { onSiteColorModeChanged(isDark, preference) }
                     }
                     "update_notification_count" -> {
                         // Sent as a number or a numeric string ("0", "12")
@@ -254,7 +284,7 @@ class WebViewManager(
 
     private fun attachClients() {
         val context = webView.context
-        webViewClient = OfflineWebViewClient(context, webView, scope, host)
+        webViewClient = OfflineWebViewClient(context, webView, scope, host, restoreCacheMode = ::updateCacheMode)
         webView.webViewClient = webViewClient as WebViewClient
         webView.webChromeClient = CustomWebChromeClient(chromeClientListener)
         bridge.webViewClient = webViewClient as CustomWebViewClient
@@ -350,7 +380,8 @@ class WebViewManager(
                 }));
               }
               var methods = ['logError', 'copyToClipboard', 'showToast', 'shareText', 'podcastMessage',
-                             'userLoginMessage', 'userLogoutMessage', 'videoMessage', 'coverUploadMessage'];
+                             'userLoginMessage', 'userLogoutMessage', 'videoMessage', 'coverUploadMessage',
+                             'sheetStateMessage', 'leaveMockTestMessage'];
               var bridge = {};
               methods.forEach(function (name) {
                 bridge[name] = function () { send('AndroidBridge', name, arguments); };
@@ -365,7 +396,8 @@ class WebViewManager(
                 var link = event.target && event.target.closest && event.target.closest('a.article-body-image-wrapper');
                 if (!link || !link.href) return;
                 event.preventDefault();
-                send('App', 'openImage', [link.href]);
+                var img = link.querySelector('img');
+                send('App', 'openImage', [link.href, (img && img.alt) || '']);
               }, true);
             })();
         """.trimIndent()

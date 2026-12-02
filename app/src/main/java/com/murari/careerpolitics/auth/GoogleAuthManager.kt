@@ -41,6 +41,7 @@ class GoogleAuthManager(
     companion object {
         private const val LOG_TAG = "GoogleAuthManager"
         private const val MOBILE_AUTH_PATH = "api/auth/mobile_exchange"
+        private const val NONCE_PATH = "/api/auth/mobile_nonce"
     }
 
     private var credentialManager: CredentialManager? = null
@@ -80,17 +81,15 @@ class GoogleAuthManager(
         }
         signInInProgress = true
 
-        // The user tapped "Continue with Google" on the web page, so use the button flow:
-        // it always shows the account picker and lets the user add an account if none exist.
-        val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(AppConfig.googleWebClientId)
-            .build()
-
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(signInWithGoogleOption)
-            .build()
-
         scope.launch {
             try {
+                // The user tapped "Continue with Google" on the web page, so use the button flow:
+                // it always shows the account picker and lets the user add an account if none exist.
+                // The server's one-time nonce goes into the ID token, so a leaked token can't be replayed.
+                val option = GetSignInWithGoogleOption.Builder(AppConfig.googleWebClientId)
+                    .apply { fetchNonce()?.let { setNonce(it) } }
+                    .build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
                 val result = cm.getCredential(activity, request)
                 handleResult(result)
             } catch (e: GetCredentialCancellationException) {
@@ -114,6 +113,17 @@ class GoogleAuthManager(
     // ------------------------------------------------------------------
     // Internal helpers
     // ------------------------------------------------------------------
+
+    /** A one-time nonce from the server, or null (older server, offline): sign-in then works without one. */
+    private suspend fun fetchNonce(): String? = withContext(Dispatchers.IO) {
+        try {
+            val response = ApiClient.get(AppConfig.url(NONCE_PATH), headers = mapOf("User-Agent" to AppConfig.userAgent))
+            if (response.isSuccess) JSONObject(response.body).optString("nonce").takeIf { it.isNotBlank() } else null
+        } catch (e: Exception) {
+            Logger.w(LOG_TAG, "No sign-in nonce: ${e.javaClass.simpleName}")
+            null
+        }
+    }
 
     private suspend fun handleResult(result: GetCredentialResponse) {
         val idToken = try {
@@ -150,7 +160,7 @@ class GoogleAuthManager(
             }
 
             if (!response.isSuccess) {
-                Logger.e(LOG_TAG, "Auth exchange failed: HTTP ${response.code} — ${response.body}")
+                Logger.e(LOG_TAG, "Auth exchange failed: HTTP ${response.code}")
                 onAuthFailed?.invoke("http_${response.code}")
                 return
             }

@@ -7,7 +7,9 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import androidx.core.graphics.createBitmap
+import java.io.File
 import java.net.HttpURLConnection
+import java.security.MessageDigest
 import java.net.URL
 
 /**
@@ -19,6 +21,21 @@ object RemoteImages {
     private const val LOG_TAG = "RemoteImages"
     private const val TIMEOUT_MS = 5_000
     private const val MAX_DOWNLOAD_BYTES = 15L * 1024 * 1024
+
+    /** Like [load], keeping a copy in [dir] (app cache) so the image also shows offline (avatars). */
+    fun loadCached(dir: File, url: String, maxSizePx: Int): Bitmap? {
+        val name = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+        val file = File(dir, "$name.png")
+        if (file.isFile) BitmapFactory.decodeFile(file.path)?.let { return it }
+        val bitmap = load(url, maxSizePx) ?: return null
+        try {
+            dir.mkdirs()
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (e: Exception) {
+            Logger.w(LOG_TAG, "Couldn't cache image: ${e.javaClass.simpleName}")
+        }
+        return bitmap
+    }
 
     fun load(url: String, maxSizePx: Int): Bitmap? {
         if (!url.startsWith("https://", ignoreCase = true)) return null

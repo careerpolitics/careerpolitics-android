@@ -32,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.murari.careerpolitics.R
 import com.murari.careerpolitics.util.AppPreferences
-import com.murari.careerpolitics.util.OfflineArticles
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,17 +42,13 @@ fun SettingsScreen(
     versionLabel: String,
     onOpenNotificationSettings: () -> Unit,
     onClearCache: () -> Unit,
-    initialOfflineReading: Boolean,
-    onOfflineReadingChange: (Boolean) -> Unit,
-    initialSavedArticlesSummary: String,
-    /** Deletes the saved copies. @return the new "Saved articles" summary. */
-    onClearSavedArticles: () -> String,
     onOpenSitePage: (path: String) -> Unit,
+    initialUsageStatistics: Boolean,
+    onUsageStatisticsChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     var textZoom by rememberSaveable { mutableIntStateOf(initialTextZoom) }
-    var offlineReading by rememberSaveable { mutableStateOf(initialOfflineReading) }
-    var savedArticlesSummary by rememberSaveable { mutableStateOf(initialSavedArticlesSummary) }
+    var usageStatistics by rememberSaveable { mutableStateOf(initialUsageStatistics) }
 
     Scaffold(
         topBar = {
@@ -113,32 +108,27 @@ fun SettingsScreen(
                 SectionHeader(R.string.settings_account)
                 SettingsItem(stringResource(R.string.account_site_settings)) { onOpenSitePage("settings") }
                 SettingsItem(stringResource(R.string.account_sign_out)) { onOpenSitePage("signout_confirm") }
+                // Required by Google Play: account deletion easy to find (the site's account settings page)
+                SettingsItem(
+                    title = stringResource(R.string.account_delete),
+                    summary = stringResource(R.string.account_delete_summary)
+                ) { onOpenSitePage("settings/account") }
             }
 
-            if (isSignedIn) {
-                SectionHeader(R.string.settings_offline)
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_offline_save)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.settings_offline_save_summary, OfflineArticles.MAX_ARTICLES))
-                    },
-                    trailingContent = {
-                        Switch(checked = offlineReading, onCheckedChange = null)
-                    },
-                    modifier = Modifier.clickable {
-                        offlineReading = !offlineReading
-                        onOfflineReadingChange(offlineReading)
-                        if (!offlineReading) savedArticlesSummary = onClearSavedArticles()
-                    }
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_offline_saved)) },
-                    supportingContent = { Text(savedArticlesSummary) }
-                )
-                SettingsItem(stringResource(R.string.settings_offline_clear)) {
-                    savedArticlesSummary = onClearSavedArticles()
+            SectionHeader(R.string.settings_privacy_section)
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_usage_statistics)) },
+                supportingContent = { Text(stringResource(R.string.settings_usage_statistics_summary)) },
+                trailingContent = {
+                    Switch(
+                        checked = usageStatistics,
+                        onCheckedChange = {
+                            usageStatistics = it
+                            onUsageStatisticsChange(it)
+                        }
+                    )
                 }
-            }
+            )
 
             SectionHeader(R.string.settings_storage)
             SettingsItem(

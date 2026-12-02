@@ -3,6 +3,8 @@ package com.murari.careerpolitics.util
 import android.content.Intent
 import android.webkit.WebView
 import com.murari.careerpolitics.config.AppConfig
+import com.murari.careerpolitics.services.NotificationActionReceiver
+import com.murari.careerpolitics.services.NotificationGroupManager
 
 /**
  * Handles incoming intents for the main activity:
@@ -65,6 +67,7 @@ object IntentHandler {
                 Logger.d(LOG_TAG, "Notification intent without URL, ignoring")
                 return false
             }
+            Analytics.event("notification_open", "type" to (notificationType ?: "unknown"))
 
             // MainActivity is exported, so any app can send this extra. Only load our own
             // https pages: loadUrl() bypasses shouldOverrideUrlLoading, and a javascript:
@@ -75,6 +78,10 @@ object IntentHandler {
             }
 
             webView.loadUrl(url)
+            // The tapped notification is gone; so is the bundle's summary if it was the last but one
+            intent.getIntExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, 0)
+                .takeIf { it != 0 }
+                ?.let { NotificationGroupManager.cancel(webView.context, it) }
 
             Logger.d(
                 LOG_TAG,

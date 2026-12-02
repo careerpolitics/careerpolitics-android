@@ -3,6 +3,8 @@ package com.murari.careerpolitics.webclients
 import android.content.Context
 import android.net.Uri
 import com.murari.careerpolitics.config.AppConfig
+import com.murari.careerpolitics.ui.pdf.PdfFiles
+import com.murari.careerpolitics.ui.pdf.PdfViewerActivity
 import com.murari.careerpolitics.util.ExternalLinks
 import com.murari.careerpolitics.util.Logger
 import android.view.View
@@ -34,6 +36,17 @@ open class CustomWebViewClient(
     }
 
     companion object {
+        /**
+         * The script that hands [message] to the page as a `ForemMobile` event. The JSON goes inside a
+         * single-quoted JS string: backslashes and quotes are escaped, and JSON already escapes newlines and
+         * U+2028 / U+2029, so page data can't break out of the string.
+         */
+        fun bridgeEventScript(type: String, message: Map<String, Any>): String {
+            val payload = JSONObject(message).apply { put("namespace", type) }
+            val escaped = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
+            return "(function(){var e=new CustomEvent('ForemMobile',{detail:'$escaped'});document.dispatchEvent(e);})();"
+        }
+
         private const val LOG_TAG = "CustomWebViewClient"
     }
 
@@ -102,6 +115,13 @@ open class CustomWebViewClient(
             return true
         }
 
+        // PDFs (job notifications, admit card notices) open in the app's own viewer, kept for offline;
+        // the WebView can't show them and a Custom Tab would just download them
+        if (PdfFiles.isPdfUrl(url)) {
+            context.startActivity(PdfViewerActivity.newIntent(context, url))
+            return true
+        }
+
         // Never load Google's OAuth in the WebView (Google blocks it) or a Custom Tab (that would
         // sign in Chrome, not the app): the host runs native sign-in instead
         if (shouldStartNativeGoogleSignIn(parsedUri)) {
@@ -134,15 +154,20 @@ open class CustomWebViewClient(
 
 
     fun sendBridgeMessage(type: String, message: Map<String, Any>) {
-        val payload = JSONObject(message).apply { put("namespace", type) }
-        val escaped = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
-        val script = "(function(){var e=new CustomEvent('ForemMobile',{detail:'$escaped'});document.dispatchEvent(e);})();"
+        val script = bridgeEventScript(type, message)
         view.post { view.evaluateJavascript(script, null) }
     }
 
-    /**
-     * The connection is back (MainActivity's network listener): reload the page if it couldn't be
-     * shown offline. Pages shown from the cache are left as they are.
-     */
-    open fun reloadAfterReconnect(view: WebView) = Unit
+    /** What [reloadAfterReconnect] did. */
+    enum class Reconnect {
+        /** Nothing to do: the page was loaded online. */
+        NOTHING,
+        /** The offline page or a saved copy is being replaced by the real page. */
+        RELOADED,
+        /** The page came from the cache while offline: it may be out of date (the host decides). */
+        STALE
+    }
+
+    /** The connection is back (MainActivity's network listener). */
+    open fun reloadAfterReconnect(view: WebView): Reconnect = Reconnect.NOTHING
 }

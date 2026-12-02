@@ -27,6 +27,13 @@
     <string name="focused_sign_out">Sign out</string>
     <string name="focused_create_post">Create post</string>
     <string name="focused_edit_post">Edit post</string>
+    <string name="focused_mock_test">Mock test</string>
+    <string name="focused_suggest_job">Suggest a job</string>
+    <string name="focused_edit_job">Edit job</string>
+    <string name="mock_test_leave_title">Leave the test?</string>
+    <string name="mock_test_leave_message">The timer keeps running. Your answers are saved: resume from Mock Exams before the time is up.</string>
+    <string name="mock_test_leave_stay">Stay</string>
+    <string name="mock_test_leave_confirm">Leave</string>
 
     <!-- Bottom navigation (paths of Mock Exams and Jobs come from the site's navigation links) -->
     <string name="nav_home">Home</string>
@@ -53,15 +60,19 @@
     <!-- Offline -->
     <string name="offline_bar">You’re offline</string>
     <string name="back_online">Back online</string>
+    <string name="back_online_refresh">Back online · Tap to refresh</string>
 
     <!-- Search -->
-    <string name="search_hint">Search articles</string>
+    <string name="search_hint">Search posts, jobs and mock tests</string>
     <string name="search_back">Back</string>
     <string name="search_recent">Recent searches</string>
     <string name="search_clear_recent">Clear</string>
     <string name="search_see_all">See all results for “%1$s”</string>
     <string name="search_error">Couldn’t search right now</string>
     <string name="search_reading_time">%1$d min read</string>
+    <string name="search_section_jobs">Jobs</string>
+    <string name="search_section_mock_tests">Mock tests</string>
+    <string name="search_section_posts">Posts</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -77,7 +88,7 @@
     <string name="settings_account">Account</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_clear_cache">Clear cache</string>
-    <string name="settings_clear_cache_summary">Free space used by cached pages and images</string>
+    <string name="settings_clear_cache_summary">Frees the space used by pages and by Reading List articles saved for offline. They\'re saved again on Wi-Fi.</string>
     <string name="settings_cache_cleared">Cache cleared</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s (%2$d)</string>
@@ -101,11 +112,55 @@
     <!-- Launcher shortcuts (long-press the app icon) -->
     <string name="shortcut_write">Write a post</string>
     <string name="shortcut_search">Search</string>
+    <string name="shortcut_jobs">Jobs</string>
+    <string name="shortcut_mock_exams">Mock tests</string>
     <string name="shortcut_notifications">Notifications</string>
     <string name="shortcut_reading_list">Reading list</string>
 
     <!-- Push notifications (MessagingStyle "self") -->
     <string name="notification_you">You</string>
+    <string name="notification_action_reply">Reply</string>
+    <string name="notification_action_like">Like</string>
+    <string name="notification_action_follow_back">Follow back</string>
+    <string name="notification_action_mark_read">Mark as read</string>
+    <string name="notification_reply_hint">Write a reply…</string>
+    <string name="notification_reply_failed">Couldn’t send your reply. Tap to open the post.</string>
+    <plurals name="notification_summary">
+        <item quantity="one">%d new notification</item>
+        <item quantity="other">%d new notifications</item>
+    </plurals>
+
+    <!-- Notification channels (system settings → Notifications) -->
+    <string name="channel_group_activity">Activity</string>
+    <string name="channel_group_account">Account and achievements</string>
+    <string name="channel_comments">Replies and comments</string>
+    <string name="channel_comments_description">Replies to your comments and comments on your posts</string>
+    <string name="channel_mentions">Mentions</string>
+    <string name="channel_mentions_description">When someone mentions you</string>
+    <string name="channel_threads">Threads you follow</string>
+    <string name="channel_threads_description">New comments in discussions you follow</string>
+    <string name="channel_reactions">Reactions</string>
+    <string name="channel_reactions_description">Reactions to your posts and comments</string>
+    <string name="channel_followers">Followers</string>
+    <string name="channel_followers_description">When someone follows you</string>
+    <string name="channel_jobs">Jobs</string>
+    <string name="channel_jobs_description">New jobs in tags you follow, and new stages (admit card, result…) of jobs you saved</string>
+    <string name="channel_badges">Badges</string>
+    <string name="channel_badges_description">Badges you earn</string>
+    <string name="channel_milestones">Milestones</string>
+    <string name="channel_milestones_description">When your posts reach new milestones</string>
+    <string name="channel_moderation">Moderation</string>
+    <string name="channel_moderation_description">Moderation decisions about your content</string>
+    <string name="channel_general">General</string>
+    <string name="channel_general_description">Other notifications from CareerPolitics</string>
+
+    <!-- PDF viewer (official notices, opened in the app) -->
+    <string name="pdf_viewer_title">PDF</string>
+    <string name="pdf_viewer_back">Back</string>
+    <string name="pdf_viewer_share">Share PDF</string>
+    <string name="pdf_viewer_open_in_browser">Open in browser</string>
+    <string name="pdf_viewer_error">Couldn’t open this PDF. It may not be available right now.</string>
+    <string name="pdf_viewer_page">Page %1$d of %2$d</string>
 
     <!-- Image viewer -->
     <string name="image_viewer_close">Close</string>
@@ -123,4 +178,29 @@
         <item quantity="one">Notifications, %1$d unread</item>
         <item quantity="other">Notifications, %1$d unread</item>
     </plurals>
+    <!-- Settings: account deletion, usage statistics -->
+    <string name="account_delete">Delete account</string>
+    <string name="account_delete_summary">Opens your account settings on the site, where you can delete it</string>
+    <string name="settings_privacy_section">Privacy</string>
+    <string name="settings_usage_statistics">Share usage statistics</string>
+    <string name="settings_usage_statistics_summary">Which kinds of pages and features are used, to improve the app. No names, messages or page contents.</string>
+    <!-- Notification permission -->
+    <string name="notification_permission_title">Turn on notifications?</string>
+    <string name="notification_permission_message">Get replies, mentions and updates for jobs you\'ve saved. You choose which ones in Settings.</string>
+    <string name="notification_permission_allow">Turn on</string>
+    <string name="notification_permission_not_now">Not now</string>
+    <string name="notifications_off_banner">Notifications are off for this app</string>
+    <string name="notifications_off_action">Turn on</string>
+    <!-- Camera photo after the app was closed -->
+    <string name="camera_photo_lost">The page reloaded while the camera was open. Please attach the photo again.</string>
+    <string name="image_viewer_image">Image</string>
+    <!-- Notification channels for the new push types -->
+    <string name="channel_mock_tests">Mock tests</string>
+    <string name="channel_mock_tests_description">New tests in tags you follow, and a reminder to finish a test</string>
+    <string name="channel_new_posts">New posts</string>
+    <string name="channel_new_posts_description">Posts from people and tags you follow (turn on in the site\'s notification settings)</string>
+    <string name="channel_digest">Weekly digest</string>
+    <string name="channel_digest_description">The week\'s top posts in your tags</string>
+    <string name="pdf_viewer_open_with">Open with another app</string>
+    <string name="pdf_viewer_no_app">No app for PDFs on this phone</string>
 </resources>

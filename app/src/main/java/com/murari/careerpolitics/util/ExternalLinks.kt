@@ -39,8 +39,10 @@ object ExternalLinks {
     fun openInCustomTab(context: Context, uri: Uri) {
         try {
             CustomTabsIntent.Builder()
-                // Same white/black as the site's header, following the system theme
-                .setColorScheme(CustomTabsIntent.COLOR_SCHEME_SYSTEM)
+                // Same white/black as the site's header, following the app's light/dark (the site's setting)
+                .setColorScheme(
+                    if (AppTheme.isDark(context)) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT
+                )
                 .setColorSchemeParams(CustomTabsIntent.COLOR_SCHEME_LIGHT, toolbarColors(Color.WHITE))
                 .setColorSchemeParams(CustomTabsIntent.COLOR_SCHEME_DARK, toolbarColors(Color.BLACK))
                 .setShowTitle(true)

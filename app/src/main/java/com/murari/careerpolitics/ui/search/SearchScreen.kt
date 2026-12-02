@@ -240,9 +240,28 @@ fun SearchScreen(
                     }
                 }
 
-                items(results, key = { it.url }) { result ->
-                    ArticleResultItem(result) {
-                        onOpenArticle(trimmedQuery, result.url)
+                results.forEachIndexed { index, result ->
+                    // "Jobs", "Mock tests" and "Posts" above their results
+                    if (index == 0 || results[index - 1].kind != result.kind) {
+                        item(key = "header-${result.kind}") {
+                            Text(
+                                stringResource(
+                                    when (result.kind) {
+                                        ArticleResult.Kind.JOB -> R.string.search_section_jobs
+                                        ArticleResult.Kind.MOCK_TEST -> R.string.search_section_mock_tests
+                                        ArticleResult.Kind.POST -> R.string.search_section_posts
+                                    }
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
+                            )
+                        }
+                    }
+                    item(key = result.url) {
+                        ArticleResultItem(result) {
+                            onOpenArticle(trimmedQuery, result.url)
+                        }
                     }
                 }
             }
@@ -253,6 +272,7 @@ fun SearchScreen(
 @Composable
 private fun ArticleResultItem(result: ArticleResult, onClick: () -> Unit) {
     val details = listOfNotNull(
+        result.status,
         result.author,
         result.readingTimeMinutes?.let {
             stringResource(R.string.search_reading_time, it)
@@ -263,6 +283,11 @@ private fun ArticleResultItem(result: ArticleResult, onClick: () -> Unit) {
     ).joinToString(" · ")
 
     ListItem(
+        leadingContent = when (result.kind) {
+            ArticleResult.Kind.JOB -> { { Icon(painterResource(R.drawable.ic_nav_jobs_line), contentDescription = null) } }
+            ArticleResult.Kind.MOCK_TEST -> { { Icon(painterResource(R.drawable.ic_nav_exams_line), contentDescription = null) } }
+            ArticleResult.Kind.POST -> null
+        },
         headlineContent = {
             Text(
                 result.title,

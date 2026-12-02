@@ -44,22 +44,19 @@ object OfflineArticles {
     private const val PREFS = "offline_articles"
     private const val KEY_LAST_SYNC = "last_sync"
     private const val SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000L
+    private const val RESAVE_AFTER_MS = 3 * 24 * 60 * 60 * 1000L
+    private const val MAX_STORAGE_BYTES = 100L * 1024 * 1024
 
     /** Platform searchableItemList.js / readingList.jsx: newest first, unarchived only */
     private const val READING_LIST_PATH =
         "search/reactions?page=0&per_page=$MAX_ARTICLES&status%5B%5D=valid&status%5B%5D=confirmed"
 
     private const val READING_LIST_PAGE_PATH = "readinglist"
+    // Saved jobs that are still current, with their official PDFs (platform JobPostsController#saved)
+    private const val SAVED_JOBS_PATH = "jobs/saved.json"
 
     private val syncLock = Mutex()
 
-    /** The latest Reading List articles as of the last sync (saved or not), newest first. */
-    fun articles(context: Context): List<Article> = readIndex(context)
-
-    fun savedCount(context: Context): Int = articles(context).count { it.isSaved }
-
-    fun usageBytes(context: Context): Long =
-        dir(context).listFiles()?.sumOf { it.length() } ?: 0L
 
     /** `file:` URL of the saved copy of [path], or `null` if there's none. */
     fun savedCopyUrl(context: Context, path: String): String? =
@@ -71,7 +68,7 @@ object OfflineArticles {
     fun isSavedCopy(context: Context, url: String?): Boolean =
         url != null && url.startsWith(Uri.fromFile(dir(context)).toString())
 
-    /** Deletes every saved copy (sign-out). */
+    /** Deletes every saved copy (change of user, "Clear cache" in Settings). */
     fun clear(context: Context) {
         dir(context).deleteRecursively()
         prefs(context).edit { remove(KEY_LAST_SYNC) }
@@ -99,67 +96,92 @@ object OfflineArticles {
     }
 
     private suspend fun sync(context: Context, userId: String) {
-        val latest = withContext(Dispatchers.IO) { fetchReadingList() } ?: return
+        val articles = withContext(Dispatchers.IO) { fetchReadingList() } ?: return
+        // Saved jobs share the Reading List: their pages are saved the same way (after the posts)
+        val savedJobs = withContext(Dispatchers.IO) { fetchSavedJobs() }
+        val latest = (articles + savedJobs.map { it.first }).distinctBy { it.path }
         if (!stillWanted(context, userId)) return
 
-        // Drop copies that fell out of the latest list; keep the ones still in it
+        // Drop copies that fell out of the latest list and leftovers of interrupted saves; keep the rest
         var current = withContext(Dispatchers.IO) {
+            dir(context).listFiles { file -> file.name.endsWith(".tmp") }?.forEach { it.delete() }
             val previous = readIndex(context).associateBy { it.path }
             val keep = latest.map { it.path }.toSet()
-
-            previous.keys.filterNot(keep::contains).forEach {
-                fileFor(context, it).delete()
-            }
-
+            previous.keys.filterNot(keep::contains).forEach { fileFor(context, it).delete() }
             latest.map { article ->
-                val saved = previous[article.path]?.savedAt
-                    ?.takeIf { fileFor(context, article.path).isFile }
+                val saved = previous[article.path]?.savedAt?.takeIf { fileFor(context, article.path).isFile }
                 article.copy(savedAt = saved)
-            }.also {
-                writeIndex(context, it)
-            }
+            }.also { writeIndex(context, it) }
         }
 
-        val toSave = current.filterNot { it.isSaved }
+        // New articles first, then copies old enough to have new comments or edits
+        val now = System.currentTimeMillis()
+        val toSave = current.filterNot { it.isSaved } +
+            current.filter { it.isSaved && now - it.savedAt!! > RESAVE_AFTER_MS }.sortedBy { it.savedAt }
+        var completed = true
         val saver = PageSaver(context)
-
         try {
-            // The Reading List tab opens from the WebView cache when offline
-            if (stillWanted(context, userId)) {
-                saver.warmUp(AppConfig.url(READING_LIST_PAGE_PATH))
+            for (article in toSave) {
+                if (!stillWanted(context, userId) || !isOnWifi(context)) {
+                    completed = false
+                    break
+                }
+                // Over the storage limit: make room by dropping the copy furthest down the list, if it's
+                // further down than this one; otherwise the newer ones already fill it
+                val position = current.indexOfFirst { it.path == article.path }
+                current = withContext(Dispatchers.IO) { makeRoom(context, current, position) } ?: break
+
+                val file = fileFor(context, article.path)
+                if (!saver.save(AppConfig.url(article.path), file)) continue
+                if (!stillWanted(context, userId)) {
+                    // Signed out while saving: don't keep it
+                    file.delete()
+                    completed = false
+                    break
+                }
+                val savedAt = System.currentTimeMillis()
+                current = current.map { if (it.path == article.path) it.copy(savedAt = savedAt) else it }
+                val snapshot = current
+                withContext(Dispatchers.IO) { writeIndex(context, snapshot) }
             }
 
-            for (article in toSave) {
+            // The saved jobs' official PDFs, for the PDF viewer offline (PdfFiles keeps the latest ones)
+            for (url in savedJobs.flatMap { it.second }.distinct()) {
                 if (!stillWanted(context, userId) || !isOnWifi(context)) break
+                withContext(Dispatchers.IO) { com.murari.careerpolitics.ui.pdf.PdfFiles.fetch(context, url) }
+            }
 
-                if (saver.save(
-                        AppConfig.url(article.path),
-                        fileFor(context, article.path)
-                    )
-                ) {
-                    val savedAt = System.currentTimeMillis()
-                    current = current.map {
-                        if (it.path == article.path) it.copy(savedAt = savedAt) else it
-                    }
-
-                    val snapshot = current
-                    if (stillWanted(context, userId)) {
-                        withContext(Dispatchers.IO) {
-                            writeIndex(context, snapshot)
-                        }
-                    }
-                }
+            // Last, so the articles don't push them out of the small WebView cache: the Reading List page
+            // and the home feed, which open from the cache when offline
+            if (stillWanted(context, userId) && isOnWifi(context)) {
+                saver.warmUp(AppConfig.url(READING_LIST_PAGE_PATH))
+                saver.warmUp(AppConfig.baseUrl)
             }
         } finally {
             saver.destroy()
         }
-
-        if (stillWanted(context, userId)) {
-            prefs(context).edit {
-                putLong(KEY_LAST_SYNC, System.currentTimeMillis())
-            }
-        }
+        // Only a finished sync counts: an interrupted one (signed out, off Wi-Fi, app closed) runs again
+        if (completed && stillWanted(context, userId)) prefs(context).edit { putLong(KEY_LAST_SYNC, System.currentTimeMillis()) }
     }
+
+    /**
+     * Frees space for the article at [position] (0 = newest) when the copies use more than
+     * [MAX_STORAGE_BYTES], by deleting the copies furthest down the list (but only below [position]).
+     * @return the updated list, or `null` if there's no room for this one.
+     */
+    private fun makeRoom(context: Context, articles: List<Article>, position: Int): List<Article>? {
+        var current = articles
+        while (usageBytes(context) >= MAX_STORAGE_BYTES) {
+            val victim = current.withIndex().lastOrNull { (index, it) -> it.isSaved && index > position } ?: return null
+            fileFor(context, victim.value.path).delete()
+            current = current.map { if (it.path == victim.value.path) it.copy(savedAt = null) else it }
+            writeIndex(context, current)
+        }
+        return current
+    }
+
+    private fun usageBytes(context: Context): Long =
+        dir(context).listFiles { file -> file.name.endsWith(".mht") }?.sumOf { it.length() } ?: 0L
 
     // Signed out or switched account while saving: stop, keep nothing
     private fun stillWanted(context: Context, userId: String): Boolean =
@@ -172,6 +194,29 @@ object OfflineArticles {
     } catch (e: Exception) {
         Logger.w(LOG_TAG, "Couldn't load the Reading List", e)
         null
+    }
+
+    /** Saved jobs as Reading List entries, each with its PDF links; empty on any failure (older site, offline). */
+    private fun fetchSavedJobs(): List<Pair<Article, List<String>>> = try {
+        val response = ApiClient.get(AppConfig.url(SAVED_JOBS_PATH))
+        if (response.isSuccess) parseSavedJobs(response.body) else emptyList()
+    } catch (e: Exception) {
+        Logger.w(LOG_TAG, "Couldn't load the saved jobs: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    /** `[{"path": "/jobs/…", "title", "organization", "pdf_urls": ["https://…pdf"]}]` */
+    internal fun parseSavedJobs(json: String): List<Pair<Article, List<String>>> {
+        val items = org.json.JSONArray(json)
+        return (0 until items.length()).mapNotNull { i ->
+            val job = items.optJSONObject(i) ?: return@mapNotNull null
+            val path = job.optString("path").takeIf { it.startsWith("/jobs/") } ?: return@mapNotNull null
+            val pdfs = job.optJSONArray("pdf_urls")?.let { array ->
+                (0 until array.length()).map(array::optString).filter { it.startsWith("https://") }
+            }.orEmpty()
+            Article(path = path, title = job.optString("title").ifBlank { path },
+                    author = job.optString("organization"), readingTimeMinutes = 1) to pdfs
+        }
     }
 
     /**

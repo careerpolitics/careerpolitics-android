@@ -36,7 +36,8 @@ class PageSaver(context: Context) {
     private val webView = WebView(context.applicationContext).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.userAgentString = AppConfig.userAgent
+        // Marked, so the site doesn't count these background loads as visits (baseTracking.js)
+        settings.userAgentString = AppConfig.userAgent + " " + PREFETCH_UA_TOKEN
         settings.allowFileAccess = false
         // A phone-sized viewport, so the page lays out (and loads its images) as it would on screen
         measure(
@@ -127,6 +128,8 @@ class PageSaver(context: Context) {
         const val HEIGHT_PX = 2340
         const val LOAD_TIMEOUT_MS = 30_000L
         const val SETTLE_MS = 2_500L
+        const val EAGER_IMAGES = 12
+        const val PREFETCH_UA_TOKEN = "CareerPoliticsPrefetch"
 
         // Saved copies open without the app's start-of-page script (their scripts don't run), so the
         // room for the app's bars is baked in, at the sizes last seen in the app (status bar + top bar,
@@ -140,7 +143,9 @@ class PageSaver(context: Context) {
                   var style = document.createElement('style');
                   style.textContent = ${org.json.JSONObject.quote(css)};
                   (document.head || document.documentElement).appendChild(style);
-                  document.querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; });
+                  // The first images only: all of them would crowd the small shared WebView cache
+                  Array.prototype.slice.call(document.querySelectorAll('img[loading="lazy"]'), 0, $EAGER_IMAGES)
+                    .forEach(function (img) { img.loading = 'eager'; });
                 })();
             """.trimIndent()
         }

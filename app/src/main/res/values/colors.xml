@@ -21,4 +21,8 @@
     <color name="badge">#FFD93025</color>
     <color name="offline_bar">#FF323232</color>
     <color name="online_bar">#FF1E7E34</color>
+
+    <!-- Page background until the page paints: the site's body background (grey-50 / black) -->
+    <color name="page_background_light">#FFF9F9F8</color>
+    <color name="page_background">@color/page_background_light</color>
 </resources>

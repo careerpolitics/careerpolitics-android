@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -15,6 +16,11 @@
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
     </queries>
+
+    <!-- Usage statistics only: no advertising ID (Firebase Analytics would add this permission) -->
+    <uses-permission
+        android:name="com.google.android.gms.permission.AD_ID"
+        tools:node="remove" />
 
     <application
         android:name=".activities.StarterApplication"
@@ -58,6 +64,10 @@
                 <data android:scheme="https" />
                 <data android:host="careerpolitics.com" />
                 <data android:host="www.careerpolitics.com" />
+                <!-- Sign-in callbacks finish where they started (a browser tab), not in the app (Android 15+) -->
+                <uri-relative-filter-group android:allow="false">
+                    <data android:pathPrefix="/users/auth/" />
+                </uri-relative-filter-group>
             </intent-filter>
 
             <!-- "Share to CareerPolitics": shared text opens the editor prefilled -->
@@ -79,6 +89,10 @@
             android:theme="@style/Theme.DevAndroid" />
         <activity
             android:name=".ui.settings.SettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DevAndroid" />
+        <activity
+            android:name=".ui.pdf.PdfViewerActivity"
             android:exported="false"
             android:theme="@style/Theme.DevAndroid" />
         <activity
@@ -116,6 +130,11 @@
 
         <!-- Not exported: FCM delivers messages to it from inside the app process -->
 
+        <!-- Reply / Like / Follow back / Mark as read on push notifications -->
+        <receiver
+            android:name=".services.NotificationActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".services.MyFirebaseMessagingService"
             android:exported="false">
@@ -126,6 +145,12 @@
 
         <!-- false in debug builds (build.gradle.kts manifestPlaceholders) -->
 
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_ad_personalization_signals"
+            android:value="false" />
         <meta-data
             android:name="firebase_crashlytics_collection_enabled"
             android:value="${crashlyticsCollectionEnabled}" />

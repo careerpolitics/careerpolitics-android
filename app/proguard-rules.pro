@@ -24,22 +24,8 @@
     <methods>;
 }
 
-# Keep Media3 classes
--keep class androidx.media3.** { *; }
-
-# Keep Firebase classes
--keep class com.google.firebase.** { *; }
--keep class com.google.android.gms.** { *; }
-
-
-# Keep custom WebView clients
--keep class com.murari.careerpolitics.webclients.** { *; }
-
-# Keep network utilities
--keep class com.murari.careerpolitics.util.network.** { *; }
-
-# Keep event classes
--keep class com.murari.careerpolitics.events.** { *; }
+# Media3, Firebase / Play services and OkHttp ship their own R8 rules; the app's own classes need none
+# (no reflection), so nothing else is kept whole here.
 
 # ============================================================================
 # Logging - Completely strip debug logs in release builds
@@ -52,11 +38,11 @@
     public static *** i(...);
 }
 
-# Strip custom Logger debug/info/verbose logs
+# Strip custom Logger debug/info/verbose logs (Logger is a Kotlin object: instance methods, not static)
 -assumenosideeffects class com.murari.careerpolitics.util.Logger {
-    public static *** d(...);
-    public static *** v(...);
-    public static *** i(...);
+    public *** d(...);
+    public *** v(...);
+    public *** i(...);
 }
 
 # ============================================================================
@@ -122,8 +108,6 @@
 # ============================================================================
 -dontwarn okhttp3.**
 -dontwarn okio.**
--keep class okhttp3.** { *; }
--keep interface okhttp3.** { *; }
 
 # ============================================================================
 # Configuration Object - Keep for BuildConfig access

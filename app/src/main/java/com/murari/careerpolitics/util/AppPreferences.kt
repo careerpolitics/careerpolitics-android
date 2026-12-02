@@ -11,6 +11,10 @@ object AppPreferences {
     private const val KEY_RECENT_SEARCHES = "recent_searches"
     private const val KEY_BRAND_COLORS_LIGHT = "brand_colors_light"
     private const val KEY_BRAND_COLORS_DARK = "brand_colors_dark"
+    private const val KEY_THEME = "theme"
+    private const val KEY_USAGE_STATISTICS = "usage_statistics"
+    private const val KEY_NOTIFICATION_ASKED_AT = "notification_asked_at"
+    private const val KEY_SHORTCUTS_VERSION = "shortcuts_version"
     private const val MAX_RECENT_SEARCHES = 8
 
     /** Page text size choices in percent; 100 = the site's default. */
@@ -21,6 +25,27 @@ object AppPreferences {
 
     fun setTextZoom(context: Context, percent: Int) {
         prefs(context).edit { putInt(KEY_TEXT_ZOOM, percent) }
+    }
+
+    /** Usage statistics (Analytics): on unless switched off in Settings. */
+    fun usageStatistics(context: Context): Boolean = prefs(context).getBoolean(KEY_USAGE_STATISTICS, true)
+
+    fun setUsageStatistics(context: Context, enabled: Boolean) {
+        prefs(context).edit { putBoolean(KEY_USAGE_STATISTICS, enabled) }
+    }
+
+    /** When the app last asked for the notification permission (0 = never). */
+    fun notificationAskedAt(context: Context): Long = prefs(context).getLong(KEY_NOTIFICATION_ASKED_AT, 0L)
+
+    fun setNotificationAskedAt(context: Context, time: Long) {
+        prefs(context).edit { putLong(KEY_NOTIFICATION_ASKED_AT, time) }
+    }
+
+    /** The app version the launcher shortcuts were last published for. */
+    fun shortcutsVersion(context: Context): Int = prefs(context).getInt(KEY_SHORTCUTS_VERSION, 0)
+
+    fun setShortcutsVersion(context: Context, version: Int) {
+        prefs(context).edit { putInt(KEY_SHORTCUTS_VERSION, version) }
     }
 
     /** Most recent first. */
@@ -51,6 +76,16 @@ object AppPreferences {
 
     fun setSiteBrandColors(context: Context, dark: Boolean, colors: String) {
         prefs(context).edit { putString(if (dark) KEY_BRAND_COLORS_DARK else KEY_BRAND_COLORS_LIGHT, colors) }
+    }
+
+    /** The site's theme setting as last reported (see [AppTheme]); system until known. */
+    fun themePreference(context: Context): AppTheme.Preference =
+        prefs(context).getString(KEY_THEME, null)
+            ?.let { name -> AppTheme.Preference.entries.firstOrNull { it.name == name } }
+            ?: AppTheme.Preference.SYSTEM
+
+    fun setThemePreference(context: Context, preference: AppTheme.Preference) {
+        prefs(context).edit { putString(KEY_THEME, preference.name) }
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -11,4 +11,6 @@
     <color name="divider">#FF2E2E2E</color>
     <color name="search_field">#FF1F1F1F</color>
     <color name="offline_bar">#FF303030</color>
+
+    <color name="page_background">#FF000000</color>
 </resources>
