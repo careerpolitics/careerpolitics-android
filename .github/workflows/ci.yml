@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '${{ env.JAVA_VERSION }}' }
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x ./gradlew
 
@@ -62,6 +64,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '${{ env.JAVA_VERSION }}' }
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x ./gradlew
 
@@ -96,6 +100,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '${{ env.JAVA_VERSION }}' }
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x ./gradlew
 
