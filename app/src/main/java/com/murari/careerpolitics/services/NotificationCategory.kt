@@ -1,228 +1,67 @@
 package com.murari.careerpolitics.services
 
-import org.json.JSONArray
-import org.json.JSONObject
+import android.app.NotificationManager
+import androidx.annotation.StringRes
+import com.murari.careerpolitics.R
 
 /**
- * Enum class representing different categories of notifications.
- * Each category has a machine-readable key and a human-readable display name.
+ * Kinds of push notifications, one Android notification channel each (users can turn each off in the
+ * system settings), sorted into two channel groups. Channel ids match the platform's `channel` names
+ * (`PushNotifications::NotificationTypes`). A channel's importance only applies when it's first created.
  */
-enum class NotificationCategory(val channelId: String, val channelName: String) {
-    COMMENT("comment_replies", "Comment Replies"),
-    MENTION("mentions", "Mentions"),
-    REACTION("reactions", "Reactions"),
-    FOLLOWER("followers", "Followers"),
-    ACHIEVEMENT("achievements", "Achievements"),
-    MILESTONE("milestones", "Milestones"),
-    COMMENT_THREAD("comment_threads", "Comment Threads"),
-    MODERATION("moderation","Moderation"),
-    DEFAULT("default", "Default");
+enum class NotificationCategory(
+    val channelId: String,
+    @param:StringRes val nameRes: Int,
+    @param:StringRes val descriptionRes: Int,
+    val importance: Int,
+    val group: ChannelGroup
+) {
+    COMMENT("comment_replies", R.string.channel_comments, R.string.channel_comments_description, NotificationManager.IMPORTANCE_HIGH, ChannelGroup.ACTIVITY),
+    MENTION("mentions", R.string.channel_mentions, R.string.channel_mentions_description, NotificationManager.IMPORTANCE_HIGH, ChannelGroup.ACTIVITY),
+    COMMENT_THREAD("comment_threads", R.string.channel_threads, R.string.channel_threads_description, NotificationManager.IMPORTANCE_HIGH, ChannelGroup.ACTIVITY),
+    REACTION("reactions", R.string.channel_reactions, R.string.channel_reactions_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACTIVITY),
+    FOLLOWER("followers", R.string.channel_followers, R.string.channel_followers_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACTIVITY),
+    // Platform job_alert (followed tags) and job_update (saved jobs)
+    JOBS("jobs", R.string.channel_jobs, R.string.channel_jobs_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACTIVITY),
+    // Platform mock_exam_new_set (followed tags) and mock_exam_finish (a test left with time to go)
+    MOCK_TESTS("mock_tests", R.string.channel_mock_tests, R.string.channel_mock_tests_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACTIVITY),
+    // Platform followed_post (opt-in on the site)
+    NEW_POSTS("new_posts", R.string.channel_new_posts, R.string.channel_new_posts_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACTIVITY),
+    // Platform weekly_digest: quiet, once a week
+    DIGEST("digest", R.string.channel_digest, R.string.channel_digest_description, NotificationManager.IMPORTANCE_LOW, ChannelGroup.ACTIVITY),
+    ACHIEVEMENT("achievements", R.string.channel_badges, R.string.channel_badges_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACCOUNT),
+    MILESTONE("milestones", R.string.channel_milestones, R.string.channel_milestones_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACCOUNT),
+    MODERATION("moderation", R.string.channel_moderation, R.string.channel_moderation_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACCOUNT),
+    DEFAULT("default", R.string.channel_general, R.string.channel_general_description, NotificationManager.IMPORTANCE_DEFAULT, ChannelGroup.ACCOUNT);
+
+    enum class ChannelGroup(val id: String, @param:StringRes val nameRes: Int) {
+        ACTIVITY("activity", R.string.channel_group_activity),
+        ACCOUNT("account", R.string.channel_group_account)
+    }
 
     companion object {
         /**
-         * Safely parse a category from a string key.
+         * Safely parse a category from a string key: the platform's `channel` names
+         * (platform `PushNotifications::NotificationTypes`), its `notification_type` names,
+         * or the short category names.
          * Defaults to [DEFAULT] if the key is unknown or null.
          */
         fun fromString(value: String?): NotificationCategory {
             return when (value?.lowercase()) {
-                "comment","comment_replies" -> COMMENT
-                "mention","mentions" -> MENTION
-                "reaction","reactions" -> REACTION
-                "follower","followers" -> FOLLOWER
-                "achievement","achievements" -> ACHIEVEMENT
-                "milestone","milestones" -> MILESTONE
-                "comment_thread","comment_threads" -> COMMENT_THREAD
+                "comment", "comment_replies", "comment_reply" -> COMMENT
+                "mention", "mentions" -> MENTION
+                "reaction", "reactions", "reaction_single", "reaction_multiple" -> REACTION
+                "follower", "followers", "new_follower", "social" -> FOLLOWER
+                "achievement", "achievements", "badges", "badge_earned" -> ACHIEVEMENT
+                "milestone", "milestones", "milestone_reached" -> MILESTONE
+                "comment_thread", "comment_threads", "comment_article" -> COMMENT_THREAD
                 "moderation" -> MODERATION
+                "jobs", "job_alert", "job_update", "job_digest", "job_deadline" -> JOBS
+                "mock_tests", "mock_exam_new_set", "mock_exam_finish" -> MOCK_TESTS
+                "new_posts", "followed_post" -> NEW_POSTS
+                "digest", "weekly_digest" -> DIGEST
                 else -> DEFAULT
             }
         }
     }
 }
-
-
-data class NotificationAction(
-    val id: String,
-    val label: String,
-    val type: String,
-    val icon: String? = null
-) {
-    companion object {
-        fun fromJson(json: JSONObject): NotificationAction {
-            return NotificationAction(
-                id = json.optString("id",""),
-                label = json.optString("label",""),
-                type = json.optString("type","button"),
-                icon = json.optString("icon", null)
-            )
-        }
-    }
-}
-
-
-
-
-
-
-data class Actor(
-    val id: String,
-    val username: String,
-    val name: String,
-    val avatarUrl: String? = null
-) {
-    companion object {
-        fun fromJson(json: JSONObject?): Actor? {
-            if (json == null) return null
-
-            return Actor(
-                id = json.optString("id",null),
-                username = json.optString("username",""),
-                name = json.optString("name",""),
-                avatarUrl = json.optString("avatar_url", null)
-            )
-        }
-    }
-}
-
-data class Target(
-    val id: String,
-    val type: String,
-    val title: String?,
-    val url: String?
-) {
-    companion object {
-        fun fromJson(json: JSONObject?): Target? {
-            if (json == null) return null
-
-            return Target(
-                id = json.optString("id",""),
-                type = json.optString("type",""),
-                title = json.optString("title", null),
-                url = json.optString("url", null)
-            )
-        }
-    }
-}
-
-
-data class NotificationData(
-    val notificationType: String,
-    val category: NotificationCategory,
-    val priority: String,
-    val title: String,
-    val body: String,
-    val actor: Actor?,
-    val target: Target?,
-    val actionContext: String?,
-    val groupKey: String?,
-    val color: String?,
-    val actions: List<NotificationAction>,
-    val url: String?,
-    val notificationId: String?
-) {
-    companion object {
-
-        fun fromDataPayload(data: Map<String, String>?): NotificationData? {
-            if (data.isNullOrEmpty()) return null
-
-            // -------------------------
-            // Core fields
-            // -------------------------
-            val notificationType = data["notification_type"] ?: "default"
-            val category = NotificationCategory.fromString(notificationType)
-
-            val priority = data["priority"] ?: "normal"
-            val title = data["title"].orEmpty()
-            val body = data["body"].orEmpty()
-
-            val channelId = data["channel_id"] ?: "default"
-            val groupKey = data["group_key"]
-            val icon = data["icon"]
-            val color = data["color"]
-            val url = data["url"]
-            val notificationId = data["notification_id"]
-
-            val timestamp = data["timestamp"]?.toLongOrNull()
-                ?: System.currentTimeMillis()
-
-            // -------------------------
-            // Actor
-            // -------------------------
-            val actor = try {
-                data["actor"]?.let { actorJson ->
-                    val json = JSONObject(actorJson)
-                    Actor(
-                        id = json.optString("id",null),
-                        username = json.optString("username"),
-                        name = json.optString("name"),
-                        avatarUrl = json.optString("avatar_url", null)
-                    )
-                }
-            } catch (e: Exception) {
-                null
-            }
-
-            // -------------------------
-            // Target
-            // -------------------------
-            val target = try {
-                data["target"]?.let {
-                    val json = JSONObject(it)
-
-                    Target(
-                        id = json.optString("id",null),
-                        type = json.optString("type", null),
-                        title = json.optString("title", null),
-                        url = json.optString("url", null)
-                    )
-                }
-            } catch (e: Exception) {
-                null
-            }
-
-            // -------------------------
-            // Actions
-            // -------------------------
-            val actions = try {
-                data["actions"]?.let { actionsJson ->
-                    val jsonArray= JSONArray(actionsJson)
-                    (0 until jsonArray.length()).mapNotNull { i->
-                        try {
-                            val actionJson= jsonArray.getJSONObject(i)
-                            NotificationAction(
-                                id= actionJson.getString("id"),
-                                label= actionJson.getString("label"),
-                                type= actionJson.getString("type"),
-                                icon = actionJson.optString("icon", null)
-                            )
-                        } catch (e: Exception) {
-                            null
-                        }
-                    }
-
-                } ?: emptyList()
-            } catch (e: Exception) {
-                emptyList()
-            }
-
-            return NotificationData(
-                notificationType = notificationType,
-                category = category,
-                priority = priority,
-                title = title,
-                body = body,
-                actor = actor,
-                target = target,
-                actionContext = data["action_context"],
-                groupKey = groupKey,
-                color = color,
-                actions = actions,
-                url = url,
-                notificationId = notificationId
-            )
-        }
-    }
-}
-
-
-
-

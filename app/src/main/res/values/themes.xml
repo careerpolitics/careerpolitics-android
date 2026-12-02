@@ -2,26 +2,59 @@
 
     <!-- Base app theme -->
     <style name="Theme.DevAndroid" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Brand colors -->
-        <item name="colorPrimary">@color/purple_500</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <item name="colorSecondary">@color/purple_700</item>
-        <item name="colorOnSecondary">@color/white</item>
-
-        <!-- Edge-to-edge: transparent system bars -->
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-
-        <!-- Draw into cutout -->
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- Brand colours: fixed black/white (no Material You), inverted at night (values-night) -->
+        <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorOnPrimary">@color/brand_on_primary</item>
+        <item name="colorSecondary">@color/brand_secondary</item>
+        <item name="colorOnSecondary">@color/brand_on_primary</item>
+        <!-- Plain white/black surfaces: Material 3's defaults tint bars, sheets and dialogs lavender -->
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/on_surface_variant</item>
+        <item name="colorSurfaceVariant">@color/search_field</item>
+        <item name="colorSurfaceContainerLowest">@color/surface</item>
+        <item name="colorSurfaceContainerLow">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface</item>
+        <item name="colorSurfaceContainerHighest">@color/surface</item>
+        <item name="colorOutlineVariant">@color/divider</item>
+        <!-- Bottom tabs: no pill behind the selected tab; it's shown by a black icon and label -->
+        <item name="colorSecondaryContainer">@color/surface</item>
+        <item name="colorOnSecondaryContainer">@color/on_surface</item>
+        <!-- No grey tint on raised surfaces (Material 3 blends them toward the primary colour, black here) -->
+        <item name="elevationOverlayEnabled">false</item>
+        <!-- System bar colours and cutout mode are set by enableEdgeToEdge() in BaseActivity -->
     </style>
 
     <!-- Splash screen theme (Android 12+) -->
     <style name="Theme.DevAndroid.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/black</item>
+        <!-- White in light mode, black in dark mode (values-night) — matches the first page -->
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="windowSplashScreenIconBackgroundColor">@color/white</item>
         <item name="postSplashScreenTheme">@style/Theme.DevAndroid</item>
+    </style>
+
+    <!-- Bottom tabs: no pill behind the selected tab -->
+    <style name="Widget.CareerPolitics.BottomNav.NoIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@android:color/transparent</item>
+        <!-- Icon-sized, so icon + label fit the 56dp bar -->
+        <item name="android:height">24dp</item>
+    </style>
+
+    <!-- Tab labels: the selected one bold (with its bolder outline icon), the others regular -->
+    <style name="TextAppearance.CareerPolitics.Tab" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">11sp</item>
+    </style>
+    <style name="TextAppearance.CareerPolitics.Tab.Active">
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- Round avatar in the top bar -->
+    <style name="ShapeAppearance.CareerPolitics.Circle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
     </style>
 
 </resources>

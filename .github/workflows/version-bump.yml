@@ -1,5 +1,8 @@
 name: Version Bump
 
+# Creates the next vX.Y.Z tag on the selected branch's latest commit and starts the release.
+# Nothing is committed: the app's versionName / versionCode come from the tag (see app/build.gradle.kts).
+
 on:
   workflow_dispatch:
     inputs:
@@ -9,80 +12,108 @@ on:
         default: patch
         type: choice
         options: [patch, minor, major]
+      version:
+        description: 'Exact version instead (X.Y.Z), e.g. for the first tag-based release'
+        required: false
+        default: ''
 
 permissions:
-  contents: write
+  contents: write # push the tag
+  actions: write  # start release.yml
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
 
 jobs:
   bump:
-    name: Bump version and create tag
+    name: Tag the next version and start the release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          # Use PAT so the tag push triggers the release workflow.
-          # GITHUB_TOKEN does NOT trigger other workflows by design.
-          token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
-
-      - name: Configure Git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Read current version
-        id: current
-        run: |
-          VERSION_NAME=$(grep 'versionName' app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)".*/\1/')
-          VERSION_CODE=$(grep 'versionCode' app/build.gradle.kts | head -1 | sed 's/[^0-9]//g')
-          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "📌 Current: v$VERSION_NAME ($VERSION_CODE)"
 
       - name: Calculate new version
         id: new
+        env:
+          BUMP: ${{ github.event.inputs.bump-type }}
+          EXACT: ${{ github.event.inputs.version }}
         run: |
-          CURRENT="${{ steps.current.outputs.name }}"
-          CURRENT_CODE=${{ steps.current.outputs.code }}
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+          # Latest release tag (only strict vX.Y.Z tags count)
+          LATEST=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
 
-          case "${{ github.event.inputs.bump-type }}" in
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            patch) PATCH=$((PATCH + 1)) ;;
-          esac
+          if [ -n "$EXACT" ]; then
+            NEW="${EXACT#v}"
+          elif [ -z "$LATEST" ]; then
+            echo "❌ No vX.Y.Z tag yet. Run again with 'version' set (e.g. 2.2.0)." >&2
+            exit 1
+          else
+            IFS='.' read -r MAJOR MINOR PATCH <<< "${LATEST#v}"
+            case "$BUMP" in
+              major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+              minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+              patch) PATCH=$((PATCH + 1)) ;;
+            esac
+            NEW="$MAJOR.$MINOR.$PATCH"
+          fi
 
-          NEW_NAME="$MAJOR.$MINOR.$PATCH"
-          NEW_CODE=$((CURRENT_CODE + 1))
+          if [[ ! "$NEW" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "❌ '$NEW' is not X.Y.Z" >&2
+            exit 1
+          fi
+          MAJOR=$((10#${BASH_REMATCH[1]})); MINOR=$((10#${BASH_REMATCH[2]})); PATCH=$((10#${BASH_REMATCH[3]}))
+          if [ "$MINOR" -gt 99 ] || [ "$PATCH" -gt 99 ]; then
+            echo "❌ Minor and patch must be 0-99 (versionCode = X*10000 + Y*100 + Z)" >&2
+            exit 1
+          fi
+          NEW="$MAJOR.$MINOR.$PATCH"
+          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
 
-          echo "name=$NEW_NAME" >> "$GITHUB_OUTPUT"
-          echo "code=$NEW_CODE" >> "$GITHUB_OUTPUT"
-          echo "🆕 New: v$NEW_NAME ($NEW_CODE)"
+          if git rev-parse -q --verify "refs/tags/v$NEW" >/dev/null; then
+            echo "❌ Tag v$NEW already exists" >&2
+            exit 1
+          fi
+          # versionCode must grow: never tag below the latest release
+          if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "${LATEST#v}" "$NEW" | sort -V | tail -1)" != "$NEW" ]; then
+            echo "❌ v$NEW is lower than the latest release $LATEST" >&2
+            exit 1
+          fi
 
-      - name: Update build.gradle.kts
+          echo "name=$NEW" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "latest=${LATEST:-none}" >> "$GITHUB_OUTPUT"
+          echo "🆕 ${LATEST:-none} → v$NEW ($CODE)"
+
+      - name: Push tag
         run: |
-          sed -i "s/versionCode = ${{ steps.current.outputs.code }}/versionCode = ${{ steps.new.outputs.code }}/" app/build.gradle.kts
-          sed -i 's/versionName = "${{ steps.current.outputs.name }}"/versionName = "${{ steps.new.outputs.name }}"/' app/build.gradle.kts
-
-          echo "Updated build.gradle.kts:"
-          grep -E 'versionCode|versionName' app/build.gradle.kts | head -2
-
-      - name: Commit and tag
-        run: |
-          git add app/build.gradle.kts
-          git commit -m "chore: bump version to v${{ steps.new.outputs.name }} (${{ steps.new.outputs.code }})"
           git tag "v${{ steps.new.outputs.name }}"
-          git push origin main
           git push origin "v${{ steps.new.outputs.name }}"
+
+      # A tag pushed with GITHUB_TOKEN doesn't trigger workflows, but workflow_dispatch is the
+      # documented exception, so start the release explicitly. (A tag you push yourself, e.g.
+      # `git push origin v2.3.0`, triggers release.yml on its own.)
+      - name: Start release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRACK: ${{ vars.TAG_RELEASE_TRACK || 'internal' }}
+        run: |
+          gh workflow run release.yml --ref "v${{ steps.new.outputs.name }}" -f track="$TRACK"
+          echo "Started release.yml for v${{ steps.new.outputs.name }} → $TRACK"
 
       - name: Summary
         run: |
-          echo "## Version Bumped 🚀" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "| | Old | New |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          echo "| **versionName** | ${{ steps.current.outputs.name }} | ${{ steps.new.outputs.name }} |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| **versionCode** | ${{ steps.current.outputs.code }} | ${{ steps.new.outputs.code }} |" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Tag \`v${{ steps.new.outputs.name }}\` pushed — release pipeline will trigger automatically." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## v${{ steps.new.outputs.name }} tagged 🚀"
+            echo ""
+            echo "| | Value |"
+            echo "|---|---|"
+            echo "| Previous tag | ${{ steps.new.outputs.latest }} |"
+            echo "| versionName | ${{ steps.new.outputs.name }} |"
+            echo "| versionCode | ${{ steps.new.outputs.code }} |"
+            echo "| Commit | \`$(git rev-parse --short HEAD)\` |"
+            echo ""
+            echo "The Android Release workflow is running (see Actions)."
+          } >> "$GITHUB_STEP_SUMMARY"

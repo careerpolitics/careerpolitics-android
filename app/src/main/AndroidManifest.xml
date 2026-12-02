@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -7,9 +8,23 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
+
+    <!-- Android 11+ package visibility: find the browser that provides Custom Tabs (warm-up) -->
+
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
+    <!-- Usage statistics only: no advertising ID (Firebase Analytics would add this permission) -->
+    <uses-permission
+        android:name="com.google.android.gms.permission.AD_ID"
+        tools:node="remove" />
+
     <application
         android:name=".activities.StarterApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -20,10 +35,23 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
 
+
         <!-- Main WebView Activity -->
+
+
+        <!-- singleTask: notification taps and app links reuse the running instance (onNewIntent)
+                     instead of recreating it, which would reload the WebView and stop audio.
+                     configChanges: rotation, window resizing (foldables, multi-window) and keyboards
+                     don't recreate the activity, so the page, scroll position and half-typed comments
+                     survive. uiMode (dark mode) is left out on purpose so the WebView picks up the new
+                     prefers-color-scheme. adjustResize: keyboard insets are delivered on API 29 too. -->
+
         <activity
             android:name=".activities.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.DevAndroid.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -33,32 +61,99 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="careerpolitics.com" />
-                <data
-                    android:scheme="https"
-                    android:host="www.careerpolitics.com" />
+                <data android:scheme="https" />
+                <data android:host="careerpolitics.com" />
+                <data android:host="www.careerpolitics.com" />
+                <!-- Sign-in callbacks finish where they started (a browser tab), not in the app (Android 15+) -->
+                <uri-relative-filter-group android:allow="false">
+                    <data android:pathPrefix="/users/auth/" />
+                </uri-relative-filter-group>
+            </intent-filter>
+
+            <!-- "Share to CareerPolitics": shared text opens the editor prefilled -->
+
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
+
+        <!-- Native screens (Compose) -->
+
+        <activity
+            android:name=".ui.search.SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.DevAndroid" />
+        <activity
+            android:name=".ui.settings.SettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DevAndroid" />
+        <activity
+            android:name=".ui.pdf.PdfViewerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DevAndroid" />
+        <activity
+            android:name=".ui.image.ImageViewerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DevAndroid" />
+
+        <!-- Own task (affinity) so Picture-in-Picture floats separately from the main app;
+                     removed from recents when the video is closed -->
+
         <activity
             android:name=".activities.VideoPlayerActivity"
-            android:configChanges="orientation|screenSize|layoutDirection"
-            android:exported="false" />
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|layoutDirection"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:taskAffinity="${applicationId}.video" />
+
+
+        <!-- Podcast playback (Media3 MediaSessionService). Not exported: the app's own
+                     MediaController connects in-process, and the system media controls / headset
+                     buttons use the platform media session. Export it (Media3 docs) only when adding
+                     Android Auto / Wear / media resumption support. -->
 
         <service
-            android:name=".media.AudioService"
+            android:name=".media.PodcastService"
             android:foregroundServiceType="mediaPlayback"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+
+        <!-- Not exported: FCM delivers messages to it from inside the app process -->
+
+        <!-- Reply / Like / Follow back / Mark as read on push notifications -->
+        <receiver
+            android:name=".services.NotificationActionReceiver"
             android:exported="false" />
 
         <service
             android:name=".services.MyFirebaseMessagingService"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- false in debug builds (build.gradle.kts manifestPlaceholders) -->
+
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_ad_personalization_signals"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="${crashlyticsCollectionEnabled}" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_notification" />

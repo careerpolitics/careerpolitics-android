@@ -1,38 +1,24 @@
 package com.murari.careerpolitics.util.network
 
-import com.murari.careerpolitics.config.AppConfig
-import com.murari.careerpolitics.util.Logger
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Socket
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.murari.careerpolitics.activities.StarterApplication
 
 typealias NetworkStatusCallback = (isOnline: Boolean) -> Unit
 
 object NetworkUtils {
 
-    private const val LOG_TAG = "NetworkUtils"
-
     /**
-     * Checks if the device is online by attempting to connect to a known domain.
-     * Uses a timeout to avoid hanging indefinitely.
+     * Checks if the device has an active internet-capable connection that Android has
+     * validated (instant, no network I/O).
      *
      * @return true if online, false if offline.
      */
-    suspend fun isOnline(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val address = InetSocketAddress(AppConfig.baseDomain, 80)
-
-            Socket().use { socket ->
-                socket.connect(address, AppConfig.networkCheckTimeout)
-            }
-
-            true
-        } catch (e: IOException) {
-            Logger.d(LOG_TAG, "Connectivity check failed: ${e.message}")
-            false
-        }
+    fun isOnline(context: Context? = StarterApplication.instance): Boolean {
+        val caps = activeCapabilities(context) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     /**
@@ -40,5 +26,22 @@ object NetworkUtils {
      *
      * @return true if offline, false otherwise.
      */
-    suspend fun isOffline(): Boolean = !isOnline()
+    fun isOffline(context: Context? = StarterApplication.instance): Boolean = !isOnline(context)
+
+    /**
+     * There's no internet-capable network at all. Unlike [isOffline], a connected network that
+     * Android couldn't validate (captive portal, some corporate Wi-Fi / VPNs that block the
+     * connectivity check) doesn't count as "no network" here.
+     */
+    fun hasNoNetwork(context: Context? = StarterApplication.instance): Boolean {
+        val caps = activeCapabilities(context) ?: return true
+        return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun activeCapabilities(context: Context?): NetworkCapabilities? {
+        val cm = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        val network = cm.activeNetwork ?: return null
+        return cm.getNetworkCapabilities(network)
+    }
 }

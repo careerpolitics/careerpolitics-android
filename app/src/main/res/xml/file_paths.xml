@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="camera_images" path="/" />
+
+    <!-- Only the camera capture folder (MainActivity.launchGallery), not the whole cache dir -->
+
+    <cache-path name="camera_images" path="camera/" />
+
+    <!-- Official PDFs opened in the app's viewer (ui/pdf/PdfFiles), for Share -->
+    <cache-path name="pdfs" path="pdfs/" />
 </paths>

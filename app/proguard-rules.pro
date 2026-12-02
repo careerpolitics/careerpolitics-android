@@ -24,36 +24,8 @@
     <methods>;
 }
 
-# Keep EventBus classes
--keepattributes *Annotation*
--keepclassmembers class * {
-    @org.greenrobot.eventbus.Subscribe <methods>;
-}
--keep enum org.greenrobot.eventbus.ThreadMode { *; }
-
-# Keep Media3 classes
--keep class androidx.media3.** { *; }
-
-# Keep Firebase classes
--keep class com.google.firebase.** { *; }
--keep class com.google.android.gms.** { *; }
-
-# Keep WebView related classes
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
-# Keep custom WebView clients
--keep class com.murari.careerpolitics.webclients.** { *; }
-
-# Keep audio service
--keep class com.murari.careerpolitics.media.AudioService { *; }
-
-# Keep network utilities
--keep class com.murari.careerpolitics.util.network.** { *; }
-
-# Keep event classes
--keep class com.murari.careerpolitics.events.** { *; }
+# Media3, Firebase / Play services and OkHttp ship their own R8 rules; the app's own classes need none
+# (no reflection), so nothing else is kept whole here.
 
 # ============================================================================
 # Logging - Completely strip debug logs in release builds
@@ -66,11 +38,11 @@
     public static *** i(...);
 }
 
-# Strip custom Logger debug/info/verbose logs
+# Strip custom Logger debug/info/verbose logs (Logger is a Kotlin object: instance methods, not static)
 -assumenosideeffects class com.murari.careerpolitics.util.Logger {
-    public static *** d(...);
-    public static *** v(...);
-    public static *** i(...);
+    public *** d(...);
+    public *** v(...);
+    public *** i(...);
 }
 
 # ============================================================================
@@ -132,27 +104,16 @@
 }
 
 # ============================================================================
-# Gson (JSON parsing)
+# OkHttp
 # ============================================================================
-# Keep generic signatures for Gson
--keepattributes Signature
-
-# Keep all model classes used with Gson
-# Add specific model classes here if you have them:
-# -keep class com.murari.careerpolitics.model.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
 
 # ============================================================================
 # Configuration Object - Keep for BuildConfig access
 # ============================================================================
 -keep class com.murari.careerpolitics.BuildConfig { *; }
 -keep class com.murari.careerpolitics.config.AppConfig { *; }
--keep class com.murari.careerpolitics.config.Environment { *; }
-
-# ============================================================================
-# Compose (if issues arise)
-# ============================================================================
--dontwarn androidx.compose.**
--keep class androidx.compose.** { *; }
 
 # ============================================================================
 # Additional Warnings to Ignore

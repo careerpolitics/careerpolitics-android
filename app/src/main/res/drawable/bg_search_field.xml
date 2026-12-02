@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Top bar's search field: light grey (dark grey at night), slightly rounded like the site's inputs -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/search_field" />
+    <corners android:radius="8dp" />
+</shape>

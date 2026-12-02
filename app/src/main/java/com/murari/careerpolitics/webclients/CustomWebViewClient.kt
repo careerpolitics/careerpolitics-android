@@ -1,45 +1,61 @@
 package com.murari.careerpolitics.webclients
 
 import android.content.Context
-import android.graphics.Color
 import android.net.Uri
 import com.murari.careerpolitics.config.AppConfig
+import com.murari.careerpolitics.ui.pdf.PdfFiles
+import com.murari.careerpolitics.ui.pdf.PdfViewerActivity
+import com.murari.careerpolitics.util.ExternalLinks
 import com.murari.careerpolitics.util.Logger
 import android.view.View
 import android.webkit.*
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
-import com.murari.careerpolitics.events.NetworkStatusEvent
-import com.murari.careerpolitics.services.PushNotificationService
-import com.murari.careerpolitics.util.network.NetworkStatus
-import com.murari.careerpolitics.util.network.NetworkUtils
-import com.murari.careerpolitics.util.network.NetworkWatcher
-import kotlinx.coroutines.*
-import org.greenrobot.eventbus.EventBus
-import org.greenrobot.eventbus.Subscribe
-import org.greenrobot.eventbus.ThreadMode
+import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 
 open class CustomWebViewClient(
     private val context: Context,
     private val view: WebView,
     private val coroutineScope: CoroutineScope,
-    private val onPageFinish: () -> Unit,
-    private val onGoogleNativeSignInRequested: ((String) -> Boolean)? = null
+    private val host: Host
 ) : WebViewClient() {
 
+    /** Page events the hosting activity reacts to. All calls arrive on the main thread. */
+    interface Host {
+        /** A new page has painted its first frame (good moment to drop the splash screen). */
+        fun onPageVisible()
+
+        /** The back/forward list changed (navigation, back, reload). */
+        fun onHistoryChanged()
+
+        /** The renderer crashed or was killed; [webView] must not be used any more. */
+        fun onRendererGone(webView: WebView)
+
+        /** The page started Google sign-in ([url]); the host runs the native flow (or explains why not). */
+        fun onGoogleNativeSignInRequested(url: String)
+    }
+
     companion object {
+        /**
+         * The script that hands [message] to the page as a `ForemMobile` event. The JSON goes inside a
+         * single-quoted JS string: backslashes and quotes are escaped, and JSON already escapes newlines and
+         * U+2028 / U+2029, so page data can't break out of the string.
+         */
+        fun bridgeEventScript(type: String, message: Map<String, Any>): String {
+            val payload = JSONObject(message).apply { put("namespace", type) }
+            val escaped = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
+            return "(function(){var e=new CustomEvent('ForemMobile',{detail:'$escaped'});document.dispatchEvent(e);})();"
+        }
+
         private const val LOG_TAG = "CustomWebViewClient"
     }
 
-    // URLs that should NOT be opened in external browser (OAuth flows, internal pages)
-    private val overrideUrlList = listOf(
-        AppConfig.baseDomain, // Our base domain
-        "api.twitter.com/oauth",
-        "api.twitter.com/login/error",
-        "api.twitter.com/account/login_verification",
-        "github.com/login",
-        "github.com/sessions/"
+    // Third-party OAuth pages that stay in the WebView (host → path prefixes), so the
+    // resulting session lands in the WebView rather than the browser. Matched on parsed
+    // host + path, never as substrings of the whole URL.
+    private val inAppOAuthPages = mapOf(
+        "api.twitter.com" to listOf("/oauth", "/login/error", "/account/login_verification"),
+        "github.com" to listOf("/login", "/sessions/")
     )
 
     private val googleAuthHosts = setOf(
@@ -47,63 +63,43 @@ open class CustomWebViewClient(
         "oauth2.googleapis.com"
     )
 
-    private var registeredUserNotifications = false
-    private var networkWatcher: NetworkWatcher? = null
-    private var registeredFcmToken = false
-    private var networkWatcherRegistered = false
+    // Devise/OmniAuth request path for Google sign-in
+    private val googleOAuthPath = "/users/auth/google_oauth2"
 
+    // FCM registration is driven by the web's userLoginMessage (AndroidWebViewBridge),
+    // which the platform sends on every signed-in page load.
     override fun onPageFinished(view: WebView, url: String?) {
         view.visibility = View.VISIBLE
-        onPageFinish()
-
-        checkAndRegisterFcmToken(view)
         super.onPageFinished(view, url)
     }
 
-    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+    override fun onPageCommitVisible(view: WebView, url: String?) {
+        super.onPageCommitVisible(view, url)
+        host.onPageVisible()
+    }
+
+    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
         super.doUpdateVisitedHistory(view, url, isReload)
+        host.onHistoryChanged()
     }
 
-    private fun checkAndRegisterFcmToken(webView: WebView) {
-        // 1. Don't proceed if the token has already been registered in this session.
-        if (registeredFcmToken) {
-            return
-        }
-
-        // 2. Check for the session cookie to quickly determine if the user might be logged in.
-        val cookies = CookieManager.getInstance().getCookie(AppConfig.baseUrl).orEmpty()
-        val hasSessionCookie = cookies.isNotBlank() && cookies.contains(AppConfig.SESSION_COOKIE_NAME)
-
-        if (!hasSessionCookie) {
-            return
-        }
-
-        // 3. As a final confirmation, check the 'user-signed-in' meta tag within the web page.
-        // This confirms the user's session is active on the frontend.
-        val script = "(function(){const node=document.querySelector(\"meta[name=\\\"user-signed-in\\\"]\"); return node ? node.content : null;})();"
-
-        webView.evaluateJavascript(script) { result ->
-            val isSignedIn = result?.trim('"') == "true"
-
-            if (isSignedIn) {
-                Logger.d(LOG_TAG, "User authenticated detected. Registering FCM token.")
-
-                // Trigger the service to get the FCM token and send it to the backend.
-                PushNotificationService.registerFcmToken(context)
-
-                // Mark as registered to prevent this check from running again.
-                registeredFcmToken = true
-            }
-        }
-    }
-
-
-    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-        return handleUrlOverride(view, url)
+    // Without this, a renderer crash or OOM kill takes the whole app down
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        Logger.e(LOG_TAG, "WebView renderer gone (crashed=${detail.didCrash()})")
+        host.onRendererGone(view)
+        return true
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url?.toString().orEmpty()
+        if (!request.isForMainFrame) {
+            // Iframes (YouTube, CodePen, Twitter embeds) navigate within themselves; only
+            // non-web schemes they open on a user tap leave the app
+            val scheme = request.url?.scheme?.lowercase()
+            if (scheme == "http" || scheme == "https") return false
+            if (request.hasGesture()) ExternalLinks.open(context, url.toUri())
+            return true
+        }
         return handleUrlOverride(view, url)
     }
 
@@ -111,130 +107,67 @@ open class CustomWebViewClient(
         Logger.d(LOG_TAG, "Intercepting URL: $url")
 
         val parsedUri = url.toUri()
-        val host = parsedUri.host.orEmpty().lowercase()
 
-        // Clear cache/cookies on specific routes (e.g., login/logout)
-        if (AppConfig.clearCacheRoutes.any { url.startsWith(it) }) {
-            Logger.d(LOG_TAG, "Clearing cache for route: $url")
-            view.clearCache(true)
-            view.clearFormData()
-            view.clearHistory()
-            CookieManager.getInstance().apply {
-            removeAllCookies(null)
-            }
-        }
-
-        if (shouldStartNativeGoogleSignIn(host, url)) {
-            val handledByNativeFlow = onGoogleNativeSignInRequested?.invoke(url) == true
-            if (handledByNativeFlow) {
-                Logger.d(LOG_TAG, "Starting native Google sign-in flow")
-                return true
-            }
-
-            Logger.w(LOG_TAG, "Native Google sign-in unavailable, falling back to Custom Tab")
-            launchCustomTab(url)
+        // mailto:, tel:, intent:, … are never loaded in the WebView
+        val scheme = parsedUri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") {
+            ExternalLinks.open(context, parsedUri)
             return true
         }
 
-        if (overrideUrlList.any { url.contains(it) }) return false
+        // PDFs (job notifications, admit card notices) open in the app's own viewer, kept for offline;
+        // the WebView can't show them and a Custom Tab would just download them
+        if (PdfFiles.isPdfUrl(url)) {
+            context.startActivity(PdfViewerActivity.newIntent(context, url))
+            return true
+        }
 
-        launchCustomTab(url)
+        // Never load Google's OAuth in the WebView (Google blocks it) or a Custom Tab (that would
+        // sign in Chrome, not the app): the host runs native sign-in instead
+        if (shouldStartNativeGoogleSignIn(parsedUri)) {
+            host.onGoogleNativeSignInRequested(url)
+            return true
+        }
+
+        if (shouldLoadInApp(parsedUri)) return false
+
+        ExternalLinks.openInCustomTab(context, parsedUri)
 
         return true
     }
 
-    private fun shouldStartNativeGoogleSignIn(host: String, url: String): Boolean {
-        if (host in googleAuthHosts) return true
+    private fun shouldLoadInApp(uri: Uri): Boolean {
+        if (AppConfig.isValidAppUrl(uri.toString())) return true
 
-        if (host.endsWith(AppConfig.baseDomain)) {
-            val normalizedPath = url.toUri().path.orEmpty().lowercase()
-            if (normalizedPath.contains("google") && normalizedPath.contains("auth")) {
-                return true
-            }
-        }
-
-        return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val prefixes = inAppOAuthPages[uri.host.orEmpty().lowercase()] ?: return false
+        val path = uri.path.orEmpty()
+        return prefixes.any { path.startsWith(it) }
     }
 
-    private fun launchCustomTab(url: String) {
-        CustomTabsIntent.Builder()
-            .setToolbarColor(Color.TRANSPARENT)
-            .build()
-            .launchUrl(context, Uri.parse(url))
+    private fun shouldStartNativeGoogleSignIn(uri: Uri): Boolean {
+        if (uri.host.orEmpty().lowercase() in googleAuthHosts) return true
+
+        return AppConfig.isValidAppUrl(uri.toString()) &&
+                uri.path.orEmpty().trimEnd('/').equals(googleOAuthPath, ignoreCase = true)
     }
 
 
     fun sendBridgeMessage(type: String, message: Map<String, Any>) {
-        val payload = JSONObject(message).apply { put("namespace", type) }
-        val escaped = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
-        val script = "(function(){var e=new CustomEvent('ForemMobile',{detail:'$escaped'});document.dispatchEvent(e);})();"
+        val script = bridgeEventScript(type, message)
         view.post { view.evaluateJavascript(script, null) }
     }
 
-    fun resetRegistrationFlags() {
-        registeredFcmToken = false
-        registeredUserNotifications = false
+    /** What [reloadAfterReconnect] did. */
+    enum class Reconnect {
+        /** Nothing to do: the page was loaded online. */
+        NOTHING,
+        /** The offline page or a saved copy is being replaced by the real page. */
+        RELOADED,
+        /** The page came from the cache while offline: it may be out of date (the host decides). */
+        STALE
     }
 
-    override fun onReceivedError(
-        view: WebView?,
-        request: WebResourceRequest?,
-        error: WebResourceError?
-    ) {
-        super.onReceivedError(view, request, error)
-
-        coroutineScope.launch {
-            if (NetworkUtils.isOffline()) {
-                EventBus.getDefault().post(NetworkStatusEvent(NetworkStatus.OFFLINE))
-            }
-        }
-    }
-
-    private fun registerNetworkWatcher() {
-        if (networkWatcher == null) {
-            networkWatcher = NetworkWatcher(context)
-        }
-        if (!networkWatcherRegistered) {
-            networkWatcher?.register()
-            networkWatcherRegistered = true
-        }
-    }
-
-    private fun unregisterNetworkWatcher() {
-        if (networkWatcherRegistered) {
-            networkWatcher?.unregister()
-            networkWatcherRegistered = false
-        }
-    }
-
-
-    @Subscribe(threadMode = ThreadMode.BACKGROUND)
-    fun onNetworkStatusEvent(event: NetworkStatusEvent) {
-        when (event.networkStatus) {
-            NetworkStatus.OFFLINE -> registerNetworkWatcher()
-            NetworkStatus.BACK_ONLINE -> {
-                unregisterNetworkWatcher()
-                coroutineScope.launch {
-                    withContext(Dispatchers.Main) {
-                        val url = view.url
-                        if (!url.isNullOrEmpty()) {
-                            view.loadUrl(url)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    open fun observeNetwork() {
-        if (!EventBus.getDefault().isRegistered(this)) {
-            EventBus.getDefault().register(this)
-        }
-    }
-
-    open fun unobserveNetwork() {
-        coroutineScope.cancel()
-        EventBus.getDefault().unregister(this)
-        unregisterNetworkWatcher()
-    }
+    /** The connection is back (MainActivity's network listener). */
+    open fun reloadAfterReconnect(view: WebView): Reconnect = Reconnect.NOTHING
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bottom tab: outline icon, bolder when selected (no filled pill, as on the site) -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_nav_jobs_bold" android:state_checked="true" />
+    <item android:drawable="@drawable/ic_nav_jobs_line" />
+</selector>

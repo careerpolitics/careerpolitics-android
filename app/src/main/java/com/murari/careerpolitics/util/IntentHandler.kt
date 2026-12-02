@@ -3,7 +3,8 @@ package com.murari.careerpolitics.util
 import android.content.Intent
 import android.webkit.WebView
 import com.murari.careerpolitics.config.AppConfig
-import com.murari.careerpolitics.services.PushNotificationService
+import com.murari.careerpolitics.services.NotificationActionReceiver
+import com.murari.careerpolitics.services.NotificationGroupManager
 
 /**
  * Handles incoming intents for the main activity:
@@ -34,11 +35,28 @@ object IntentHandler {
     }
 
     /**
-     * Handle a push-notification click intent.
-     * Loads the notification URL, marks the notification as read, and cleans up extras.
+     * "Share to CareerPolitics" from another app: opens the editor prefilled with the shared text.
+     * @return `true` if the intent was a text share.
      */
-    fun handleNotification(intent: Intent?, webView: WebView) {
-        if (intent == null) return
+    fun handleShare(intent: Intent?, webView: WebView): Boolean {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return false
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } ?: return false
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+
+        Logger.d(LOG_TAG, "Opening editor for shared text")
+        webView.loadUrl(SharePrefill.newPostUrl(subject, text))
+        // Handled once: don't reopen the editor when the intent is re-delivered
+        intent.action = Intent.ACTION_MAIN
+        return true
+    }
+
+    /**
+     * Handle a push-notification click intent.
+     * Loads the notification URL and cleans up the extras.
+     * @return `true` if a notification URL was loaded.
+     */
+    fun handleNotification(intent: Intent?, webView: WebView): Boolean {
+        if (intent == null) return false
 
         try {
             val url = intent.getStringExtra("url")
@@ -47,15 +65,23 @@ object IntentHandler {
 
             if (url.isNullOrBlank()) {
                 Logger.d(LOG_TAG, "Notification intent without URL, ignoring")
-                return
+                return false
+            }
+            Analytics.event("notification_open", "type" to (notificationType ?: "unknown"))
+
+            // MainActivity is exported, so any app can send this extra. Only load our own
+            // https pages: loadUrl() bypasses shouldOverrideUrlLoading, and a javascript:
+            // URL would run inside the signed-in page.
+            if (!AppConfig.isValidAppUrl(url)) {
+                Logger.w(LOG_TAG, "Ignoring notification intent with non-app URL")
+                return false
             }
 
             webView.loadUrl(url)
-
-            // Fire-and-forget mark notification as read on the backend
-            intent.getStringExtra("notification_id")?.let { id ->
-                PushNotificationService.markNotificationRead(webView.context, id)
-            }
+            // The tapped notification is gone; so is the bundle's summary if it was the last but one
+            intent.getIntExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, 0)
+                .takeIf { it != 0 }
+                ?.let { NotificationGroupManager.cancel(webView.context, it) }
 
             Logger.d(
                 LOG_TAG,
@@ -64,9 +90,11 @@ object IntentHandler {
 
             intent.removeExtra("url")
             intent.removeExtra("notification_type")
-            intent.removeExtra("notification_id")
+            intent.removeExtra("action")
+            return true
         } catch (e: Exception) {
             Logger.e(LOG_TAG, "Failed to handle notification intent", e)
+            return false
         }
     }
 }

@@ -1,32 +1,289 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layout xmlns:android="http://schemas.android.com/apk/res/android"
-        xmlns:app="http://schemas.android.com/apk/res-auto">
-
-    <data></data>
+<!-- App frame: the page fills the screen, edge to edge; the top and bottom bars float over it so
+     they can slide away while scrolling (MainActivity tells the page how much room they take). The
+     top bar sits right below the status bar, the tabs right above the gesture area, like LinkedIn.
+     The menu drawer opens from the avatar or by swiping from the left edge. -->
+<androidx.drawerlayout.widget.DrawerLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawer_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
 
     <androidx.constraintlayout.widget.ConstraintLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent">
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
-        <!--<ImageView
-                android:id="@+id/splash"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@color/black"
-                android:contentDescription="@string/splash_description"
-                android:src="@drawable/ic_launcher_foreground"
-                android:visibility="visible" />-->
-
-        <WebView
-            android:id="@+id/web_view"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="visible"
+        <!-- Native pull-to-refresh (the site skips its JS one for ForemWebView user agents) -->
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipe_refresh"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+            <WebView
+                android:id="@+id/web_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="visible" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <!-- Top: the main bar (avatar · search · bell) or, on sign-in and editor pages, the
+             focused bar (back · title). Page-load progress runs along its bottom edge. -->
+        <LinearLayout
+            android:id="@+id/top_chrome"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+            <LinearLayout
+                android:id="@+id/top_bar"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@color/surface"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
+
+                <!-- 48dp touch target, 32dp picture (contentPadding keeps the circle on the picture) -->
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/top_bar_avatar"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    app:contentPadding="8dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/top_bar_open_menu"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_nav_account"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.CareerPolitics.Circle"
+                    app:tint="@color/on_surface_variant" />
+
+                <LinearLayout
+                    android:id="@+id/top_bar_search"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_search_field"
+                    android:clickable="true"
+                    android:contentDescription="@string/top_bar_search"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_search"
+                        app:tint="@color/on_surface_variant" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="@string/top_bar_search"
+                        android:textColor="@color/on_surface_variant"
+                        android:textSize="15sp" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:id="@+id/top_bar_notifications"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/nav_notifications"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_notifications"
+                        app:tint="@color/on_surface" />
+
+                    <TextView
+                        android:id="@+id/notification_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="16dp"
+                        android:layout_gravity="top|end"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_badge"
+                        android:gravity="center"
+                        android:importantForAccessibility="no"
+                        android:minWidth="16dp"
+                        android:paddingHorizontal="4dp"
+                        android:textColor="@color/white"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/focused_bar"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@color/surface"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageButton
+                    android:id="@+id/focused_back"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/focused_back"
+                    android:src="@drawable/ic_arrow_back"
+                    app:tint="@color/on_surface" />
+
+                <TextView
+                    android:id="@+id/focused_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:maxLines="1"
+                    android:textColor="@color/on_surface"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Divider, with the page-load progress drawn over it -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/divider" />
+
+                <com.google.android.material.progressindicator.LinearProgressIndicator
+                    android:id="@+id/page_progress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:indeterminate="false"
+                    android:max="100"
+                    android:visibility="gone"
+                    app:trackColor="@android:color/transparent"
+                    app:trackThickness="3dp" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- Solid strip behind the status bar (height set from the insets); the top bar slides
+     away under it -->
+        <View
+            android:id="@+id/status_bar_scrim"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@color/surface"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
 
+        <!-- Bottom: offline bar, podcast mini-player, tabs, and below them the gesture area
+             (bottom padding set from the insets). The offline bar stays when the rest slides away. -->
+        <LinearLayout
+            android:id="@+id/bottom_chrome"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:background="@color/surface"
+            android:orientation="vertical"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+            <LinearLayout
+                android:id="@+id/offline_bar"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:background="@color/offline_bar"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/offline_bar_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_cloud_off"
+                    app:tint="@color/white" />
+
+                <TextView
+                    android:id="@+id/offline_bar_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:maxLines="1"
+                    android:text="@string/offline_bar"
+                    android:textColor="@color/white"
+                    android:textSize="13.5sp" />
+            </LinearLayout>
+
+            <!-- Podcast mini-player (Compose); empty while nothing is loaded -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/mini_player"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <View
+                android:id="@+id/bottom_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider" />
+
+            <!-- bottom_chrome pads for the system navigation bar; MainActivity stops this view padding
+                 itself for it too (BottomNavigationView always does, whatever its attributes say) -->
+            <!-- Flat bar (no Material 3 tint or pill), 56dp instead of Material 3's 80dp -->
+            <com.google.android.material.bottomnavigation.BottomNavigationView
+                android:id="@+id/bottom_nav"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
+                app:backgroundTint="@color/surface"
+                app:elevation="0dp"
+                app:itemActiveIndicatorStyle="@style/Widget.CareerPolitics.BottomNav.NoIndicator"
+                app:itemIconTint="@color/bottom_nav_item"
+                app:itemPaddingBottom="6dp"
+                app:itemPaddingTop="6dp"
+                app:itemTextColor="@color/bottom_nav_item"
+                app:itemTextAppearanceActive="@style/TextAppearance.CareerPolitics.Tab.Active"
+                app:itemTextAppearanceInactive="@style/TextAppearance.CareerPolitics.Tab"
+                app:labelVisibilityMode="labeled"
+                app:menu="@menu/bottom_nav" />
+        </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
-</layout>
+
+    <!-- Menu drawer (Compose) -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/drawer"
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="@color/surface" />
+
+</androidx.drawerlayout.widget.DrawerLayout>
