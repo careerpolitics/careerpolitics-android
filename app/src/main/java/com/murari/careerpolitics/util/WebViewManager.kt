@@ -47,7 +47,9 @@ class WebViewManager(
     /** A page's bottom sheet (job / test filters) opened or closed. Main thread. */
     private val onSheetStateChanged: (open: Boolean) -> Unit = {},
     /** The ✕ on a mock test's screen. Main thread. */
-    private val onLeaveMockTest: () -> Unit = {}
+    private val onLeaveMockTest: () -> Unit = {},
+    /** Alerts for a tag were just turned on on the site ("Get alerts for #tag"): ask for the permission. Main thread. */
+    private val onAlertsTurnedOn: (AlertPermissionRequest) -> Unit = {}
 ) {
 
     lateinit var webViewClient: OfflineWebViewClient
@@ -230,6 +232,7 @@ class WebViewManager(
                     // App-only (CareerPolitics pages): a bottom sheet opened / closed, the test's ✕ tapped
                     "sheetStateMessage" -> onSheetStateChanged(arg(0) == "open")
                     "leaveMockTestMessage" -> onLeaveMockTest()
+                    "notificationPermissionMessage" -> AlertPermissionRequest.parse(arg(0))?.let(onAlertsTurnedOn)
                     else -> Logger.w(LOG_TAG, "Unknown bridge method: ${call.optString("method")}")
                 }
                 "ReactNativeWebView" -> reactNativeBridge.postMessage(arg(0))
@@ -381,7 +384,7 @@ class WebViewManager(
               }
               var methods = ['logError', 'copyToClipboard', 'showToast', 'shareText', 'podcastMessage',
                              'userLoginMessage', 'userLogoutMessage', 'videoMessage', 'coverUploadMessage',
-                             'sheetStateMessage', 'leaveMockTestMessage'];
+                             'sheetStateMessage', 'leaveMockTestMessage', 'notificationPermissionMessage'];
               var bridge = {};
               methods.forEach(function (name) {
                 bridge[name] = function () { send('AndroidBridge', name, arguments); };
