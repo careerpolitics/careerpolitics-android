@@ -68,6 +68,7 @@ import com.murari.careerpolitics.ui.settings.SettingsActivity
 import com.murari.careerpolitics.ui.shell.MiniPlayer
 import com.murari.careerpolitics.ui.shell.NowPlayingSheet
 import com.murari.careerpolitics.ui.theme.CareerPoliticsTheme
+import com.murari.careerpolitics.util.AlertPermissionRequest
 import com.murari.careerpolitics.util.AndroidWebViewBridge
 import com.murari.careerpolitics.util.AppPreferences
 import com.murari.careerpolitics.util.AppTheme
@@ -224,9 +225,21 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
         override fun handleOnBackPressed() = confirmLeaveMockTest()
     }
 
+    // Whether the pending permission request came from "Get alerts for #tag" (then a refusal Android no longer asks
+    // about gets a way to the settings)
+    private var permissionRequestedForAlerts = false
+
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            if (isGranted) initializePushNotifications()
+            if (isGranted) {
+                initializePushNotifications()
+            } else if (permissionRequestedForAlerts &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                // Blocked earlier ("Don't allow" twice): Android shows no prompt any more
+                showNotificationsOffSnackbar()
+            }
+            permissionRequestedForAlerts = false
         }
 
     override fun inflateBinding(inflater: LayoutInflater) = ActivityMainBinding.inflate(inflater)
@@ -1090,10 +1103,48 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
 
     /** On the notifications page, when the app's notifications are off: a way to turn them on (once per session). */
     private fun offerToTurnOnNotifications() {
-        val b = binding ?: return
         if (offeredNotifications || UserSession.userId(this) == null) return
         if (NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         offeredNotifications = true
+        showNotificationsOffSnackbar()
+    }
+
+    /**
+     * Alerts for a tag were just turned on on the site ("Get alerts for #bpsc"). They asked for alerts, so the
+     * notification permission is asked for right away (no cool-down), with a line saying what it's for. Already
+     * allowed: the device is registered for pushes; notifications switched off for the app: a way to its settings.
+     */
+    private fun requestNotificationPermissionForAlerts(request: AlertPermissionRequest) {
+        if (UserSession.userId(this) == null) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+        ) {
+            initializePushNotifications()
+            if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) showNotificationsOffSnackbar()
+            return
+        }
+        val alerts = getString(
+            if (request.kind == AlertPermissionRequest.Kind.JOBS) R.string.alert_permission_jobs
+            else R.string.alert_permission_mock_tests
+        )
+        val message = request.tag?.let { getString(R.string.alert_permission_message_tag, alerts, it) }
+            ?: getString(R.string.alert_permission_message, alerts)
+        AppPreferences.setNotificationAskedAt(this, System.currentTimeMillis())
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.alert_permission_title)
+            .setMessage(message)
+            .setNegativeButton(R.string.notification_permission_not_now, null)
+            .setPositiveButton(R.string.notification_permission_allow) { _, _ ->
+                permissionRequestedForAlerts = true
+                requestNotificationPermissionLauncher.launch(permission)
+            }
+            .show()
+    }
+
+    /** "Notifications are off for this app" with a way to the app's notification settings. */
+    private fun showNotificationsOffSnackbar() {
+        val b = binding ?: return
         Snackbar.make(b.root, R.string.notifications_off_banner, Snackbar.LENGTH_LONG)
             .setAnchorView(b.bottomNav)
             .setAction(R.string.notifications_off_action) {
@@ -1225,7 +1276,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(),
                 sheetOpen = open
                 updatePullToRefreshEnabled()
             },
-            onLeaveMockTest = { if (mockTestPage) confirmLeaveMockTest() }
+            onLeaveMockTest = { if (mockTestPage) confirmLeaveMockTest() },
+            onAlertsTurnedOn = ::requestNotificationPermissionForAlerts
         ).also { it.setup() }
 
         // Long-press on links and images → onCreateContextMenu

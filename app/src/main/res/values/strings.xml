@@ -186,9 +186,15 @@
     <string name="settings_usage_statistics_summary">Which kinds of pages and features are used, to improve the app. No names, messages or page contents.</string>
     <!-- Notification permission -->
     <string name="notification_permission_title">Turn on notifications?</string>
-    <string name="notification_permission_message">Get replies, mentions and updates for jobs you\'ve saved. You choose which ones in Settings.</string>
+    <string name="notification_permission_message">Get replies, mentions, and alerts for the exams you follow. You choose which ones in Settings.</string>
     <string name="notification_permission_allow">Turn on</string>
     <string name="notification_permission_not_now">Not now</string>
+    <!-- Asked right after "Get alerts for #tag" on a job or mock test page (MainActivity.requestNotificationPermissionForAlerts) -->
+    <string name="alert_permission_title">Allow notifications?</string>
+    <string name="alert_permission_jobs">new jobs, admit cards, exam dates and results</string>
+    <string name="alert_permission_mock_tests">new mock tests</string>
+    <string name="alert_permission_message_tag">Your alerts for #%2$s are on. Allow notifications so this phone can show them: %1$s.</string>
+    <string name="alert_permission_message">Your alerts are on. Allow notifications so this phone can show them: %1$s.</string>
     <string name="notifications_off_banner">Notifications are off for this app</string>
     <string name="notifications_off_action">Turn on</string>
     <!-- Camera photo after the app was closed -->
