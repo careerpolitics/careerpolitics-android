@@ -11,8 +11,14 @@ class AppConfigTest {
     }
 
     @Test
-    fun `isValidAppUrl accepts subdomain`() {
+    fun `isValidAppUrl accepts www`() {
         assertTrue(AppConfig.isValidAppUrl("https://www.careerpolitics.com/page"))
+    }
+
+    @Test
+    fun `isValidAppUrl rejects other subdomains`() {
+        assertFalse(AppConfig.isValidAppUrl("https://old-blog.careerpolitics.com/login"))
+        assertFalse(AppConfig.isValidAppUrl("https://www.www.careerpolitics.com/"))
     }
 
     @Test

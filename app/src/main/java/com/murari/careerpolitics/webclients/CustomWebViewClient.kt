@@ -22,8 +22,14 @@ open class CustomWebViewClient(
 
     /** Page events the hosting activity reacts to. All calls arrive on the main thread. */
     interface Host {
+        /** A page started loading in the main frame (also when it's restored from the back/forward cache). */
+        fun onPageStarted(url: String?) = Unit
+
         /** A new page has painted its first frame (good moment to drop the splash screen). */
         fun onPageVisible()
+
+        /** The page finished loading. */
+        fun onPageFinished(url: String?) = Unit
 
         /** The back/forward list changed (navigation, back, reload). */
         fun onHistoryChanged()
@@ -68,9 +74,15 @@ open class CustomWebViewClient(
 
     // FCM registration is driven by the web's userLoginMessage (AndroidWebViewBridge),
     // which the platform sends on every signed-in page load.
+    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+        super.onPageStarted(view, url, favicon)
+        host.onPageStarted(url)
+    }
+
     override fun onPageFinished(view: WebView, url: String?) {
         view.visibility = View.VISIBLE
         super.onPageFinished(view, url)
+        host.onPageFinished(url)
     }
 
     override fun onPageCommitVisible(view: WebView, url: String?) {

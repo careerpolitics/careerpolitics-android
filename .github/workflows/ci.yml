@@ -90,6 +90,46 @@ jobs:
         if: always()
         run: rm -f app/google-services.json
 
+  # R8 and release lint, so a shrinking problem shows up on the pull request, not when a tag is released.
+  # Unsigned: no keystore here; release.yml builds and signs the real one.
+  release-check:
+    name: Release build check (R8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '${{ env.JAVA_VERSION }}' }
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+
+      - name: Decode google-services.json
+        uses: ./.github/actions/decode-google-services
+        with:
+          encoded-json: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+
+      - name: Release lint and R8
+        run: ./gradlew lintRelease minifyReleaseWithR8
+
+      - name: Upload R8 reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-reports
+          path: |
+            app/build/outputs/mapping/release/usage.txt
+            app/build/outputs/mapping/release/configuration.txt
+            app/build/reports/lint-results-release.html
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Cleanup secrets
+        if: always()
+        run: rm -f app/google-services.json
+
   build:
     name: Build Debug APK
     runs-on: ubuntu-latest

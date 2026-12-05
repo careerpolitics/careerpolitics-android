@@ -171,6 +171,17 @@
     <!-- Cover image upload -->
     <string name="cover_upload_failed">Couldn’t upload the image</string>
 
+    <!-- In-app updates -->
+    <string name="update_downloaded">An update for the app is ready</string>
+    <string name="update_restart">Restart</string>
+
+    <!-- CP++ through Google Play -->
+    <string name="cp_plus_activated">CP++ is active. Enjoy unlimited mock tests!</string>
+    <string name="cp_plus_wrong_account">This Google Play purchase belongs to another CareerPolitics account. Sign in with that account to use it.</string>
+    <string name="cp_plus_not_confirmed">Your payment went through, but CP++ couldn’t be switched on yet. The app tries again the next time it opens.</string>
+    <string name="cp_plus_rejected">CP++ couldn’t be switched on for this purchase. If you were charged, Google Play refunds it within 3 days.</string>
+    <string name="cp_plus_unavailable">Google Play isn’t available right now. Please try again later.</string>
+
     <!-- Sign-in -->
     <string name="google_sign_in_failed">Google sign-in didn’t work. You can sign in with email instead.</string>
 
@@ -209,4 +220,37 @@
     <string name="channel_digest_description">The week\'s top posts in your tags</string>
     <string name="pdf_viewer_open_with">Open with another app</string>
     <string name="pdf_viewer_no_app">No app for PDFs on this phone</string>
+    <!-- Native Jobs and Mock tests lists (the cards' own texts come from the site) -->
+    <string name="list_filters">Filters</string>
+    <string name="list_filters_count">Filters (%1$d)</string>
+    <string name="list_filter_tag">Tag</string>
+    <string name="list_filter_exam">Exam</string>
+    <string name="list_filter_state">State</string>
+    <string name="list_filter_qualification">Qualification</string>
+    <string name="list_filter_difficulty">Difficulty</string>
+    <string name="list_filter_closing_soon">Closing soon</string>
+    <string name="list_filter_show_closed">Show closed</string>
+    <string name="list_filter_not_taken">Not taken yet</string>
+    <string name="list_filter_apply">Show results</string>
+    <string name="list_filter_clear">Clear</string>
+    <string name="list_remove_filter">Remove filter %1$s</string>
+    <string name="list_new">New</string>
+    <string name="list_featured">Featured</string>
+    <string name="list_closing_soon">Closing soon</string>
+    <string name="list_failed">Couldn’t load the list</string>
+    <string name="list_retry">Try again</string>
+    <string name="list_load_more_failed">Couldn’t load more</string>
+    <string name="list_offline_copy">You’re offline · the list as it was last loaded</string>
+    <string name="list_save">Save</string>
+    <string name="list_saved">Saved</string>
+    <string name="list_save_failed">Couldn’t save right now</string>
+    <string name="list_alerts_failed">Couldn’t turn on the alerts right now</string>
+    <string name="list_open_web">Open the site’s list</string>
+    <string name="list_time_left_minutes">%1$d min left</string>
+    <string name="list_time_left_hours">%1$d h %2$d min left</string>
+    <string name="list_time_up">Time’s up</string>
+    <!-- Settings: the native lists (they fall back to the site's list when switched off) -->
+    <string name="settings_lab">Try out</string>
+    <string name="settings_native_lists">App-style Jobs and Mock tests lists</string>
+    <string name="settings_native_lists_summary">Faster lists that keep your place and filters, and work offline. Off: the site’s lists.</string>
 </resources>

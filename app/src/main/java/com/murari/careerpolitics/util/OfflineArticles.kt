@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.core.content.edit
 import com.murari.careerpolitics.config.AppConfig
 import com.murari.careerpolitics.util.network.ApiClient
+import com.murari.careerpolitics.work.SavedJobPdfsWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -145,11 +146,8 @@ object OfflineArticles {
                 withContext(Dispatchers.IO) { writeIndex(context, snapshot) }
             }
 
-            // The saved jobs' official PDFs, for the PDF viewer offline (PdfFiles keeps the latest ones)
-            for (url in savedJobs.flatMap { it.second }.distinct()) {
-                if (!stillWanted(context, userId) || !isOnWifi(context)) break
-                withContext(Dispatchers.IO) { com.murari.careerpolitics.ui.pdf.PdfFiles.fetch(context, url) }
-            }
+            // The saved jobs' official PDFs: SavedJobPdfsWorker, which also runs while the app is closed
+            if (savedJobs.any { it.second.isNotEmpty() }) SavedJobPdfsWorker.schedule(context)
 
             // Last, so the articles don't push them out of the small WebView cache: the Reading List page
             // and the home feed, which open from the cache when offline
@@ -193,6 +191,15 @@ object OfflineArticles {
         if (response.isSuccess) parseReadingList(response.body) else null
     } catch (e: Exception) {
         Logger.w(LOG_TAG, "Couldn't load the Reading List", e)
+        null
+    }
+
+    /** The official PDF links of the saved jobs that are still current, or null if they couldn't be read. Blocking. */
+    fun savedJobPdfUrls(): List<String>? = try {
+        val response = ApiClient.get(AppConfig.url(SAVED_JOBS_PATH))
+        if (response.isSuccess) parseSavedJobs(response.body).flatMap { it.second }.distinct() else null
+    } catch (e: Exception) {
+        Logger.w(LOG_TAG, "Couldn't load the saved jobs: ${e.javaClass.simpleName}")
         null
     }
 

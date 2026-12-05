@@ -45,10 +45,13 @@ fun SettingsScreen(
     onOpenSitePage: (path: String) -> Unit,
     initialUsageStatistics: Boolean,
     onUsageStatisticsChange: (Boolean) -> Unit,
+    initialNativeLists: Boolean,
+    onNativeListsChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     var textZoom by rememberSaveable { mutableIntStateOf(initialTextZoom) }
     var usageStatistics by rememberSaveable { mutableStateOf(initialUsageStatistics) }
+    var nativeLists by rememberSaveable { mutableStateOf(initialNativeLists) }
 
     Scaffold(
         topBar = {
@@ -125,6 +128,21 @@ fun SettingsScreen(
                         onCheckedChange = {
                             usageStatistics = it
                             onUsageStatisticsChange(it)
+                        }
+                    )
+                }
+            )
+
+            SectionHeader(R.string.settings_lab)
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_native_lists)) },
+                supportingContent = { Text(stringResource(R.string.settings_native_lists_summary)) },
+                trailingContent = {
+                    Switch(
+                        checked = nativeLists,
+                        onCheckedChange = {
+                            nativeLists = it
+                            onNativeListsChange(it)
                         }
                     )
                 }

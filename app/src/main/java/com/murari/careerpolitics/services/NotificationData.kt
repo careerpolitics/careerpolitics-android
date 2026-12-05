@@ -16,7 +16,8 @@ data class NotificationData(
     val color: String?,
     val actions: List<NotificationAction>,
     val url: String?,
-    val notificationId: String?,
+    /** When the platform sent it (epoch ms; payload `timestamp`, seconds). Pushes can wait days for an offline phone. */
+    val sentAt: Long? = null,
     /** A picture for the expanded notification (a post's cover image), https only. */
     val imageUrl: String? = null,
     /** Update without sound or vibration (more reactions on the same post). */
@@ -44,7 +45,7 @@ data class NotificationData(
             val groupKey = data["group_key"]
             val color = data["color"]
             val url = data["url"]
-            val notificationId = data["notification_id"]
+            val sentAt = data["timestamp"]?.toLongOrNull()?.takeIf { it > 0 }?.times(1000)
             val imageUrl = data["image_url"]?.takeIf { it.startsWith("https://") }
 
             // -------------------------
@@ -71,7 +72,7 @@ data class NotificationData(
                 color = color,
                 actions = actions,
                 url = url,
-                notificationId = notificationId,
+                sentAt = sentAt,
                 imageUrl = imageUrl,
                 silent = data["silent"] == "true"
             )

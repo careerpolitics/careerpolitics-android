@@ -15,6 +15,10 @@ object AppPreferences {
     private const val KEY_USAGE_STATISTICS = "usage_statistics"
     private const val KEY_NOTIFICATION_ASKED_AT = "notification_asked_at"
     private const val KEY_SHORTCUTS_VERSION = "shortcuts_version"
+    private const val KEY_UPDATE_OFFERED_AT = "update_offered_at"
+    private const val KEY_FINISHED_MOCK_TESTS = "finished_mock_tests"
+    private const val KEY_REVIEW_ASKED_AT = "review_asked_at"
+    private const val KEY_NATIVE_LISTS = "native_lists"
     private const val MAX_RECENT_SEARCHES = 8
 
     /** Page text size choices in percent; 100 = the site's default. */
@@ -34,6 +38,13 @@ object AppPreferences {
         prefs(context).edit { putBoolean(KEY_USAGE_STATISTICS, enabled) }
     }
 
+    /** The Jobs and Mock tests tabs as native lists (NativeLists); off: the site's lists. On unless switched off. */
+    fun nativeLists(context: Context): Boolean = prefs(context).getBoolean(KEY_NATIVE_LISTS, true)
+
+    fun setNativeLists(context: Context, enabled: Boolean) {
+        prefs(context).edit { putBoolean(KEY_NATIVE_LISTS, enabled) }
+    }
+
     /** When the app last asked for the notification permission (0 = never). */
     fun notificationAskedAt(context: Context): Long = prefs(context).getLong(KEY_NOTIFICATION_ASKED_AT, 0L)
 
@@ -46,6 +57,26 @@ object AppPreferences {
 
     fun setShortcutsVersion(context: Context, version: Int) {
         prefs(context).edit { putInt(KEY_SHORTCUTS_VERSION, version) }
+    }
+
+    /** When a flexible app update was last offered (0 = never; PlayUpdates). */
+    fun updateOfferedAt(context: Context): Long = prefs(context).getLong(KEY_UPDATE_OFFERED_AT, 0L)
+
+    fun setUpdateOfferedAt(context: Context, time: Long) {
+        prefs(context).edit { putLong(KEY_UPDATE_OFFERED_AT, time) }
+    }
+
+    /** Mock tests finished on this phone, and when Play's review card was last asked for (PlayReview). */
+    fun finishedMockTests(context: Context): Int = prefs(context).getInt(KEY_FINISHED_MOCK_TESTS, 0)
+
+    fun setFinishedMockTests(context: Context, count: Int) {
+        prefs(context).edit { putInt(KEY_FINISHED_MOCK_TESTS, count) }
+    }
+
+    fun reviewAskedAt(context: Context): Long = prefs(context).getLong(KEY_REVIEW_ASKED_AT, 0L)
+
+    fun setReviewAskedAt(context: Context, time: Long) {
+        prefs(context).edit { putLong(KEY_REVIEW_ASKED_AT, time) }
     }
 
     /** Most recent first. */

@@ -13,8 +13,9 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 /**
- * Native cover image for the post editor (platform ArticleCoverImage.jsx → `coverUploadMessage`):
- * decode (EXIF rotation applied), centre-crop to the editor's ratio, scale down, and upload to
+ * Native images for the post editor: the cover (platform ArticleCoverImage.jsx → `coverUploadMessage`) and images
+ * in the body (ImageUploader.jsx → `imageUploadMessage`): decode (EXIF rotation applied), centre-crop to the
+ * editor's ratio (the cover only), scale down, and upload to
  * `POST /image_uploads` with the page's CSRF token and the shared session cookies.
  */
 object CoverImageUploader {

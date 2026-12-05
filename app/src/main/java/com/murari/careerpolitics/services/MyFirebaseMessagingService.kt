@@ -1,5 +1,7 @@
 package com.murari.careerpolitics.services
 
+import com.murari.careerpolitics.events.PushReceivedEvent
+import com.murari.careerpolitics.util.AppEventBus
 import com.murari.careerpolitics.util.UserSession
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -41,6 +43,8 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         try {
             val data = parseNotificationData(message)
             showRichNotification(data)
+            // The app's badge, if it's open
+            AppEventBus.post(PushReceivedEvent)
         } catch (ex: Exception) {
             Log.e(TAG, "Failed to process notification", ex)
         }

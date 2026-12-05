@@ -1,6 +1,7 @@
 package com.murari.careerpolitics.util.network
 
 import android.webkit.CookieManager
+import com.murari.careerpolitics.config.AppConfig
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -30,6 +31,15 @@ object ApiClient {
         .connectTimeout(DEFAULT_CONNECT_TIMEOUT, TimeUnit.MILLISECONDS)
         .readTimeout(DEFAULT_READ_TIMEOUT, TimeUnit.MILLISECONDS)
         .cookieJar(WebViewCookieJar)
+        // The app's own user agent (like its WebView), not OkHttp's: the server's rate limits, logs and app checks
+        // see the app. A request may still set its own.
+        .addInterceptor { chain ->
+            val request = chain.request()
+            chain.proceed(
+                if (request.header("User-Agent") != null) request
+                else request.newBuilder().header("User-Agent", AppConfig.userAgent).build()
+            )
+        }
         .build()
 
     /**
@@ -55,9 +65,12 @@ object ApiClient {
         val code: Int,
         val body: String,
         /** Raw `Set-Cookie` header values, e.g. to copy a session into the WebView. */
-        val setCookies: List<String> = emptyList()
+        val setCookies: List<String> = emptyList(),
+        /** The response's `ETag`, for a conditional GET next time (`If-None-Match`: 304 when unchanged). */
+        val etag: String? = null
     ) {
         val isSuccess: Boolean get() = code in 200..299
+        val isNotModified: Boolean get() = code == 304
     }
 
     // ------------------------------------------------------------------
@@ -160,7 +173,7 @@ object ApiClient {
         }
 
         client.newCall(request).execute().use { response ->
-            return Response(response.code, response.body.string(), response.headers("Set-Cookie"))
+            return Response(response.code, response.body.string(), response.headers("Set-Cookie"), response.header("ETag"))
         }
     }
 }

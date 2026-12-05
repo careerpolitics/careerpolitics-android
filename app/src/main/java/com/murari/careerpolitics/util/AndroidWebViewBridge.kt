@@ -9,6 +9,7 @@ import com.murari.careerpolitics.events.VideoPlayerTickEvent
 import com.murari.careerpolitics.media.PodcastPlayer
 import com.murari.careerpolitics.services.PushNotificationService
 import com.murari.careerpolitics.webclients.CustomWebViewClient
+import com.murari.careerpolitics.work.SavedJobPdfsWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -28,6 +29,8 @@ class AndroidWebViewBridge(
     private val podcastPlayer: PodcastPlayer,
     /** The editor wants a native cover image, cropped to `ratio` (width / height) if set. Main thread. */
     private val onCoverUploadRequested: (ratio: Float?) -> Unit = {},
+    /** The editor wants a native image for the post body (uploaded as it is, scaled down). Main thread. */
+    private val onImageUploadRequested: () -> Unit = {},
     /** Someone just signed in (not every signed-in page load). Main thread. */
     private val onUserSignedIn: () -> Unit = {},
     /**
@@ -145,8 +148,11 @@ class AndroidWebViewBridge(
             // The previous user's notifications go too (a Reply on one would post as the next person)
             NotificationManagerCompat.from(context).cancelAll()
             AppShortcuts.removeConversations(context)
-            // Saved copies are the previous user's reading list
+            // Saved copies are the previous user's reading list (and their saved jobs' PDFs are no longer fetched)
             OfflineArticles.clear(context)
+            SavedJobPdfsWorker.cancel(context)
+            // So are their recent searches: the next person on this phone mustn't see them
+            AppPreferences.clearRecentSearches(context)
 
             scope.launch {
                 terminatePodcast()
@@ -164,6 +170,12 @@ class AndroidWebViewBridge(
         val map = parseMessage(message, "Cover upload") ?: return
         val ratio = CoverImageUploader.parseRatio(map["ratio"])
         scope.launch { onCoverUploadRequested(ratio) }
+    }
+
+    // Editor body image (platform ImageUploader.jsx): {"action": "imageUpload"}
+    fun imageUploadMessage(message: String) {
+        val map = parseMessage(message, "Image upload") ?: return
+        if (map["action"] == "imageUpload") scope.launch { onImageUploadRequested() }
     }
 
     // Video playback control from WebView

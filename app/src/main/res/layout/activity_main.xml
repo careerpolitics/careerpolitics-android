@@ -33,6 +33,28 @@
 
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+        <!-- While a slow page loads: a placeholder of its shape (Compose), under the bars like the page -->
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/page_skeleton"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+        <!-- Native lists (Jobs, Mock tests: Compose) in their tabs, over the page; the bars float over them too -->
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/native_list"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
         <!-- Top: the main bar (avatar · search · bell) or, on sign-in and editor pages, the
              focused bar (back · title). Page-load progress runs along its bottom edge. -->
         <LinearLayout
@@ -47,7 +69,8 @@
             <LinearLayout
                 android:id="@+id/top_bar"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:background="@color/surface"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -70,7 +93,9 @@
                 <LinearLayout
                     android:id="@+id/top_bar_search"
                     android:layout_width="0dp"
-                    android:layout_height="36dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
+                    android:paddingVertical="6dp"
                     android:layout_marginStart="12dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
@@ -95,6 +120,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:importantForAccessibility="no"
+                        android:ellipsize="end"
                         android:maxLines="1"
                         android:text="@string/top_bar_search"
                         android:textColor="@color/on_surface_variant"
@@ -121,7 +147,8 @@
                     <TextView
                         android:id="@+id/notification_badge"
                         android:layout_width="wrap_content"
-                        android:layout_height="16dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="16dp"
                         android:layout_gravity="top|end"
                         android:layout_marginTop="8dp"
                         android:layout_marginEnd="6dp"
@@ -140,7 +167,8 @@
             <LinearLayout
                 android:id="@+id/focused_bar"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:background="@color/surface"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -162,6 +190,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
+                    android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="@color/on_surface"
                     android:textSize="18sp"
@@ -216,7 +245,9 @@
             <LinearLayout
                 android:id="@+id/offline_bar"
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
+                android:layout_height="wrap_content"
+                android:minHeight="32dp"
+                android:paddingVertical="4dp"
                 android:background="@color/offline_bar"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -237,7 +268,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:text="@string/offline_bar"
                     android:textColor="@color/white"
                     android:textSize="13.5sp" />

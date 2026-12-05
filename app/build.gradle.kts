@@ -45,6 +45,17 @@ fun versionCodeOf(name: String): Int {
     return major * 10_000 + minor * 100 + patch
 }
 
+// ============================================================================
+// Robolectric's Android jar (libs.versions.toml): resolved by Gradle like any dependency (Maven Central, or the
+// mirror configured on this machine) and copied here; the unit tests then run Robolectric offline from it
+// ============================================================================
+val robolectricAndroidAll: Configuration = configurations.create("robolectricAndroidAll") { isTransitive = false }
+val robolectricJarsDir = layout.buildDirectory.dir("robolectric-android-all")
+val copyRobolectricAndroidAll = tasks.register<Copy>("copyRobolectricAndroidAll") {
+    from(robolectricAndroidAll)
+    into(robolectricJarsDir)
+}
+
 android {
     namespace = "com.murari.careerpolitics"
     // compileSdk 37 (required by Compose 1.13) only changes the APIs we compile against.
@@ -190,6 +201,27 @@ android {
             )
         }
     }
+
+    // ========================================================================
+    // Unit tests (plain JVM, and Robolectric for the Android classes)
+    // ========================================================================
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // Robolectric tests are named *RobolectricTest. -PskipRobolectric leaves them out (and the ~180 MB Android
+            // jar they need): for slow networks; CI runs them.
+            val skipRobolectric = providers.gradleProperty("skipRobolectric").isPresent
+            all { test ->
+                if (skipRobolectric) {
+                    test.exclude("**/*RobolectricTest*")
+                } else {
+                    test.dependsOn(copyRobolectricAndroidAll)
+                    test.systemProperty("robolectric.offline", "true")
+                    test.systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
+                }
+            }
+        }
+    }
 }
 
 dependencies {
@@ -220,6 +252,15 @@ dependencies {
     implementation(libs.credentials.play.services.auth)
     implementation(libs.googleid)
 
+    // Google Play Billing (CP++ bought in the app; the server verifies and activates it)
+    implementation(libs.billing.ktx)
+    // Google Play in-app updates and in-app review
+    implementation(libs.play.app.update.ktx)
+    implementation(libs.play.review.ktx)
+
+    // Background work (saved jobs' PDFs, retried device unregistering)
+    implementation(libs.work.runtime.ktx)
+
     // OkHttp
     implementation(libs.okhttp)
 
@@ -241,6 +282,10 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    // Robolectric: Android classes (WebView, Intent, …) in local JVM tests
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.junit)
+    robolectricAndroidAll(libs.robolectric.android.all)
     // Real org.json for local JVM tests (android.jar only ships stubs)
     testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.junit)
