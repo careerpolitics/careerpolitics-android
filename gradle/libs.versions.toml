@@ -30,7 +30,7 @@ playAppUpdate = "2.1.0"
 playReview = "2.0.2"
 work = "2.12.0"
 
-kotlinx_coroutines = "1.10.2"
+kotlinx_coroutines = "1.11.0"
 okhttp = "5.1.0"
 googleServices = "4.6.0"
 firebaseCrashlyticsPlugin = "3.0.8"
