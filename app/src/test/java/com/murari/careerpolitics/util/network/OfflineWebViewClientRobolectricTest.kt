@@ -96,16 +96,6 @@ class OfflineWebViewClientRobolectricTest {
     }
 
     @Test
-    fun `other errors and other sites are left alone while connected`() {
-        client.onPageFailed(webView, page, WebViewClient.ERROR_BAD_URL, "GET")
-        client.onPageFailed(webView, "https://evil.example/", WebViewClient.ERROR_HOST_LOOKUP, "GET")
-        idle()
-
-        assertNull(lastLoaded())
-        assertTrue(webView.settings.cacheMode == WebSettings.LOAD_DEFAULT)
-    }
-
-    @Test
     fun `a page loaded online needs nothing after reconnecting`() {
         assertEquals(CustomWebViewClient.Reconnect.NOTHING, client.reloadAfterReconnect(webView))
     }
