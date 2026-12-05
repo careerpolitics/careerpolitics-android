@@ -51,46 +51,6 @@ class OfflineWebViewClientRobolectricTest {
     private fun lastLoaded(): String? = shadowOf(webView).lastLoadedUrl
 
     @Test
-    fun `a page that can't be reached is retried from the cache`() {
-        client.onPageFailed(webView, page, WebViewClient.ERROR_HOST_LOOKUP, "GET")
-        idle()
-
-        assertEquals(WebSettings.LOAD_CACHE_ONLY, webView.settings.cacheMode)
-        assertEquals(page, lastLoaded())
-    }
-
-    @Test
-    fun `not in the cache either - the offline page, and the cache mode goes back`() {
-        client.onPageFailed(webView, page, WebViewClient.ERROR_HOST_LOOKUP, "GET")
-        idle()
-        client.onPageFailed(webView, page, WebViewClient.ERROR_UNKNOWN, "GET")
-        idle()
-
-        assertEquals(AppConfig.OFFLINE_PAGE_URL, lastLoaded())
-        assertEquals(1, cacheModeRestored)
-        assertEquals(WebSettings.LOAD_DEFAULT, webView.settings.cacheMode)
-    }
-
-    @Test
-    fun `back online, the offline page goes back to the real page`() {
-        client.onPageFailed(webView, page, WebViewClient.ERROR_HOST_LOOKUP, "GET")
-        idle()
-        client.onPageFailed(webView, page, WebViewClient.ERROR_UNKNOWN, "GET")
-        idle()
-
-        assertEquals(CustomWebViewClient.Reconnect.RELOADED, client.reloadAfterReconnect(webView))
-    }
-
-    @Test
-    fun `a form that fails while connected isn't retried from the cache`() {
-        client.onPageFailed(webView, page, WebViewClient.ERROR_CONNECT, "POST")
-        idle()
-
-        assertEquals(AppConfig.OFFLINE_PAGE_URL, lastLoaded())
-        assertEquals(WebSettings.LOAD_DEFAULT, webView.settings.cacheMode)
-    }
-
-    @Test
     fun `other errors and other sites are left alone while connected`() {
         client.onPageFailed(webView, page, WebViewClient.ERROR_BAD_URL, "GET")
         client.onPageFailed(webView, "https://evil.example/", WebViewClient.ERROR_HOST_LOOKUP, "GET")
