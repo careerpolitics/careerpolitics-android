@@ -17,6 +17,7 @@ object Analytics {
         analytics = FirebaseAnalytics.getInstance(context).apply {
             setAnalyticsCollectionEnabled(AppPreferences.usageStatistics(context))
         }
+        setNativeLists(AppPreferences.nativeLists(context))
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -54,6 +55,11 @@ object Analytics {
 
     fun setTheme(theme: String) {
         analytics?.setUserProperty("theme", theme)
+    }
+
+    /** Native or web Jobs and Mock tests lists: time in the tab, jobs opened and saves compared between the two. */
+    fun setNativeLists(enabled: Boolean) {
+        analytics?.setUserProperty("native_lists", enabled.toString())
     }
 
     /** The kind of site page for a URL path (no slugs or ids in the statistics). */

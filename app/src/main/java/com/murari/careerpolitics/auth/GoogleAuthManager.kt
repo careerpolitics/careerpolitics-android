@@ -117,7 +117,7 @@ class GoogleAuthManager(
     /** A one-time nonce from the server, or null (older server, offline): sign-in then works without one. */
     private suspend fun fetchNonce(): String? = withContext(Dispatchers.IO) {
         try {
-            val response = ApiClient.get(AppConfig.url(NONCE_PATH), headers = mapOf("User-Agent" to AppConfig.userAgent))
+            val response = ApiClient.get(AppConfig.url(NONCE_PATH))
             if (response.isSuccess) JSONObject(response.body).optString("nonce").takeIf { it.isNotBlank() } else null
         } catch (e: Exception) {
             Logger.w(LOG_TAG, "No sign-in nonce: ${e.javaClass.simpleName}")
@@ -154,8 +154,7 @@ class GoogleAuthManager(
             val response = withContext(Dispatchers.IO) {
                 ApiClient.post(
                     url = AppConfig.url(MOBILE_AUTH_PATH),
-                    body = payload,
-                    headers = mapOf("User-Agent" to AppConfig.userAgent)
+                    body = payload
                 )
             }
 
@@ -166,7 +165,7 @@ class GoogleAuthManager(
             }
 
             // The server signs the user in by setting cookies (session, remember_user_token,
-            // forem_user_signed_in, jwt). The shared cookie jar stores them too, but wait here
+            // forem_user_signed_in). The shared cookie jar stores them too, but wait here
             // until every one is in the WebView's CookieManager before the page reloads.
             if (response.setCookies.isEmpty()) {
                 Logger.e(LOG_TAG, "Auth exchange succeeded but returned no session cookies")

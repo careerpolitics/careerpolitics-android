@@ -72,16 +72,23 @@ class NotificationDataTest {
     }
 
     @Test
-    fun `fromDataPayload parses url and notificationId`() {
+    fun `fromDataPayload parses url and the time it was sent`() {
         val data = mapOf(
             "title" to "t",
             "body" to "b",
             "url" to "https://careerpolitics.com/post/1",
-            "notification_id" to "99"
+            "timestamp" to "1764900000"
         )
         val result = NotificationData.fromDataPayload(data)
         assertEquals("https://careerpolitics.com/post/1", result!!.url)
-        assertEquals("99", result.notificationId)
+        assertEquals(1_764_900_000_000L, result.sentAt)
+    }
+
+    @Test
+    fun `a missing or unreadable timestamp leaves the time unknown`() {
+        assertNull(NotificationData.fromDataPayload(mapOf("title" to "t", "body" to "b"))!!.sentAt)
+        assertNull(NotificationData.fromDataPayload(mapOf("title" to "t", "body" to "b", "timestamp" to "soon"))!!.sentAt)
+        assertNull(NotificationData.fromDataPayload(mapOf("title" to "t", "body" to "b", "timestamp" to "-5"))!!.sentAt)
     }
 
     @Test

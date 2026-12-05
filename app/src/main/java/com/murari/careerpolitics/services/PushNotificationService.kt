@@ -8,6 +8,7 @@ import com.murari.careerpolitics.config.AppConfig
 import com.murari.careerpolitics.util.Logger
 import com.murari.careerpolitics.util.UserSession
 import com.murari.careerpolitics.util.network.ApiClient
+import com.murari.careerpolitics.work.UnregisterDeviceWorker
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +24,7 @@ object PushNotificationService {
 
     private const val TAG = "PushNotificationService"
     private const val FCM_TOKEN_PATH = "users/devices/fcm_token"
+    private const val APP_HEADER = "X-CareerPolitics-App"
     private const val CONNECT_TIMEOUT = 10_000
     private const val READ_TIMEOUT = 10_000
     private const val MAX_RETRIES = 3
@@ -78,35 +80,48 @@ object PushNotificationService {
      * design (the web session is already gone); the token itself identifies the device.
      */
     fun unregisterDevice(context: Context) {
+        val app = context.applicationContext
         serviceScope.launch {
-            mutex.withLock {
-                try {
-                    val token = fetchFcmToken()
-                    val response = ApiClient.delete(
-                        url = AppConfig.url(FCM_TOKEN_PATH),
-                        body = JSONObject().put("fcm_token", token)
-                    )
-                    Logger.d(TAG, "Device unregistration response: ${response.code}")
-                    if (!response.isSuccess) error("HTTP ${response.code}")
-                    prefs(context).edit { clear() }
-                } catch (e: Exception) {
-                    // Offline, say: tried again at the next start (pushes meanwhile are dropped on the phone)
-                    Logger.w(TAG, "Couldn't unregister the device; will retry", e)
-                    prefs(context).edit {
-                        clear()
-                        putBoolean(KEY_PENDING_UNREGISTER, true)
-                    }
-                }
-            }
+            // Offline, say: tried again as soon as there's a network (pushes meanwhile are dropped on the phone)
+            if (!unregisterNow(app)) UnregisterDeviceWorker.enqueue(app)
         }
     }
 
-    /** A sign-out whose unregistering failed: try again (at app start, while still signed out). */
+    /** Removes this install's token from the server now. @return `false` if it should be tried again later. */
+    suspend fun unregisterNow(context: Context): Boolean = withContext(Dispatchers.IO) { mutex.withLock {
+        try {
+            val token = fetchFcmToken()
+            val response = ApiClient.delete(
+                url = AppConfig.url(FCM_TOKEN_PATH),
+                body = JSONObject().put("fcm_token", token)
+            )
+            Logger.d(TAG, "Device unregistration response: ${response.code}")
+            if (!response.isSuccess) error("HTTP ${response.code}")
+            prefs(context).edit { clear() }
+            true
+        } catch (e: Exception) {
+            Logger.w(TAG, "Couldn't unregister the device; will retry", e)
+            prefs(context).edit {
+                clear()
+                putBoolean(KEY_PENDING_UNREGISTER, true)
+            }
+            false
+        }
+    } }
+
+    fun clearPendingUnregister(context: Context) {
+        prefs(context).edit { remove(KEY_PENDING_UNREGISTER) }
+    }
+
+    /**
+     * A sign-out whose unregistering failed (from an app version before UnregisterDeviceWorker, or the worker was
+     * cleared): try again (at app start, while still signed out).
+     */
     fun retryPendingUnregister(context: Context) {
         if (!prefs(context).getBoolean(KEY_PENDING_UNREGISTER, false)) return
         if (UserSession.userId(context) != null) {
             // Someone signed in meanwhile: their registration took the token over
-            prefs(context).edit { remove(KEY_PENDING_UNREGISTER) }
+            clearPendingUnregister(context)
             return
         }
         unregisterDevice(context)
@@ -159,6 +174,8 @@ object PushNotificationService {
             url = AppConfig.url(FCM_TOKEN_PATH),
             body = payload,
             cookies = cookies,
+            // The app's own request (no CSRF token): the server refuses ones other sites make in the user's name
+            headers = mapOf(APP_HEADER to "1"),
             connectTimeout = CONNECT_TIMEOUT,
             readTimeout = READ_TIMEOUT
         )

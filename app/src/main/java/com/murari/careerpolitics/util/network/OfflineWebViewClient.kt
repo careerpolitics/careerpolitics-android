@@ -70,8 +70,11 @@ class OfflineWebViewClient(
         super.onReceivedError(view, request, error)
         // Only when the page itself failed (not one of its images or scripts)
         if (view == null || request?.isForMainFrame != true) return
-        val url = request.url.toString()
+        onPageFailed(view, request.url.toString(), error?.errorCode, request.method)
+    }
 
+    /** The page [url] itself failed to load with WebViewClient's [errorCode] (separate from onReceivedError for tests). */
+    internal fun onPageFailed(view: WebView, url: String, errorCode: Int?, method: String) {
         if (url == cacheRetryUrl) {
             // Not in the cache either
             cacheRetryUrl = null
@@ -82,13 +85,13 @@ class OfflineWebViewClient(
         }
 
         // Only connection problems (not e.g. a blocked or malformed URL), only our own pages
-        if (error?.errorCode !in CONNECTION_ERRORS || !AppConfig.isValidAppUrl(url)) {
+        if (errorCode !in CONNECTION_ERRORS || !AppConfig.isValidAppUrl(url)) {
             if (NetworkUtils.hasNoNetwork(context)) showFallback(view, url)
             return
         }
 
         // Already cache-first (no network): it isn't cached
-        if (view.settings.cacheMode == WebSettings.LOAD_CACHE_ELSE_NETWORK || request.method != "GET") {
+        if (view.settings.cacheMode == WebSettings.LOAD_CACHE_ELSE_NETWORK || method != "GET") {
             showFallback(view, url)
             return
         }

@@ -78,7 +78,7 @@ object AppConfig {
     fun url(path: String): String = baseUrl.trimEnd('/') + "/" + path.trimStart('/')
 
     /**
-     * Validate that a URL is an https page on the base domain (host-based, not substring).
+     * Validate that a URL is an https page of the site: the base domain or www (exact host, not substring).
      * Rejects other schemes (javascript:, content:, file:, http:) even if the host matches.
      */
     fun isValidAppUrl(url: String): Boolean {
@@ -86,8 +86,9 @@ object AppConfig {
         // and plain JVM — so this is unit-testable without android.net.Uri.
         val httpUrl = url.toHttpUrlOrNull() ?: return false
         if (!httpUrl.isHttps) return false
-        val host = httpUrl.host
-        return host == baseDomain || host.endsWith(".$baseDomain")
+        // Not any subdomain: a forgotten one (pointing at a service that's gone) would be someone else's page
+        // inside the app. Same hosts as the App Links and the JS bridge.
+        return httpUrl.host == baseDomain || httpUrl.host == "www.$baseDomain"
     }
 
     /** Application ID for backend registration */

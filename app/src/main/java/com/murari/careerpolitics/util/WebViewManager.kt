@@ -11,6 +11,7 @@ import android.os.Looper
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.murari.careerpolitics.R
@@ -49,7 +50,9 @@ class WebViewManager(
     /** The ✕ on a mock test's screen. Main thread. */
     private val onLeaveMockTest: () -> Unit = {},
     /** Alerts for a tag were just turned on on the site ("Get alerts for #tag"): ask for the permission. Main thread. */
-    private val onAlertsTurnedOn: (AlertPermissionRequest) -> Unit = {}
+    private val onAlertsTurnedOn: (AlertPermissionRequest) -> Unit = {},
+    /** The CP++ page asks for Play's prices or a purchase (`billingMessage`, JSON). Main thread. */
+    private val onBillingMessage: (String) -> Unit = {}
 ) {
 
     lateinit var webViewClient: OfflineWebViewClient
@@ -177,6 +180,20 @@ class WebViewManager(
         // Keep the renderer important while visible (less likely to be killed under memory
         // pressure); when the app is in the background it may be killed first
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+
+        enableBackForwardCache()
+    }
+
+    /**
+     * Back (and forward) shows the previous page exactly as it was, scroll position and state included, instead of
+     * loading it again. Pages the browser can't keep (`Cache-Control: no-store`, `unload` handlers, an open
+     * connection) just load as before. Experimental in androidx.webkit; WebViews without it load as before too.
+     */
+    @androidx.annotation.OptIn(markerClass = [WebSettingsCompat.ExperimentalBackForwardCacheSettings::class])
+    private fun enableBackForwardCache() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) return
+        // WebView's own limits (a few pages, for a few minutes) are kept: each kept page holds renderer memory
+        WebSettingsCompat.setBackForwardCacheEnabled(webView.settings, true)
     }
 
     // ------------------------------------------------------------------
@@ -229,10 +246,12 @@ class WebViewManager(
                     "userLogoutMessage" -> bridge.userLogoutMessage(arg(0))
                     "videoMessage" -> bridge.videoMessage(arg(0))
                     "coverUploadMessage" -> bridge.coverUploadMessage(arg(0))
-                    // App-only (CareerPolitics pages): a bottom sheet opened / closed, the test's ✕ tapped
+                    "imageUploadMessage" -> bridge.imageUploadMessage(arg(0))
+                    // App-only (CareerPolitics pages): a bottom sheet opened / closed, the test's ✕ tapped, CP++ through Play
                     "sheetStateMessage" -> onSheetStateChanged(arg(0) == "open")
                     "leaveMockTestMessage" -> onLeaveMockTest()
                     "notificationPermissionMessage" -> AlertPermissionRequest.parse(arg(0))?.let(onAlertsTurnedOn)
+                    "billingMessage" -> onBillingMessage(arg(0))
                     else -> Logger.w(LOG_TAG, "Unknown bridge method: ${call.optString("method")}")
                 }
                 "ReactNativeWebView" -> reactNativeBridge.postMessage(arg(0))
@@ -278,6 +297,9 @@ class WebViewManager(
                         }
                         webView.post { webView.performHapticFeedback(feedbackType) }
                     }
+                    // Sent for Forem's React Native app (initializeBodyData.js); nothing to do here: `user` repeats
+                    // userLoginMessage, and `go_home` only comes on the home page, where the Home tab already shows
+                    "user", "go_home" -> Unit
                 }
             } catch (e: Exception) {
                 Logger.w("ReactNativeWebViewBridge", "Failed to parse message", e)
@@ -336,13 +358,25 @@ class WebViewManager(
                 "a.remove();return r;})()"
 
         /**
+         * Pages cross-fade into each other (back included) instead of swapping, on WebViews with cross-document view
+         * transitions (Chromium 126+; older ones just don't animate). Only in the app: it's an at-rule, so it can't be
+         * scoped to html.cp-native-app in the site's CSS. Short, so taps still feel instant.
+         */
+        private const val PAGE_TRANSITION_CSS = "@view-transition{navigation:auto}" +
+                "::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}" +
+                "@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*)," +
+                "::view-transition-new(*){animation:none !important}}"
+
+        /**
          * The app's bars float over the page, so the page gets that much padding (values set by
          * [setShellInsets]; the fallbacks match the usual heights: status bar + top bar, tabs + gesture
          * area). Specific enough to win over the site's own `body.hidden-shell { padding-top: 0 !important }`.
+         * Plus the page transitions ([PAGE_TRANSITION_CSS]).
          */
         const val SHELL_CSS = "html.cp-native-app body{" +
                 "padding-top:var(--cp-app-top,${DEFAULT_SHELL_TOP_DP}px) !important;" +
-                "padding-bottom:var(--cp-app-bottom,${DEFAULT_SHELL_BOTTOM_DP}px) !important}"
+                "padding-bottom:var(--cp-app-bottom,${DEFAULT_SHELL_BOTTOM_DP}px) !important}" +
+                PAGE_TRANSITION_CSS
 
         /** [SHELL_CSS] as a JavaScript string literal. */
         val SHELL_CSS_JS_STRING: String = JSONObject.quote(SHELL_CSS)
@@ -383,8 +417,9 @@ class WebViewManager(
                 }));
               }
               var methods = ['logError', 'copyToClipboard', 'showToast', 'shareText', 'podcastMessage',
-                             'userLoginMessage', 'userLogoutMessage', 'videoMessage', 'coverUploadMessage',
-                             'sheetStateMessage', 'leaveMockTestMessage', 'notificationPermissionMessage'];
+                             'userLoginMessage', 'userLogoutMessage', 'videoMessage', 'coverUploadMessage', 'imageUploadMessage',
+                             'sheetStateMessage', 'leaveMockTestMessage', 'notificationPermissionMessage',
+                             'billingMessage'];
               var bridge = {};
               methods.forEach(function (name) {
                 bridge[name] = function () { send('AndroidBridge', name, arguments); };

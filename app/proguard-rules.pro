@@ -5,26 +5,10 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# ============================================================================
-# WebView JavaScript Interface - CRITICAL for app functionality
-# ============================================================================
-# Keep all JavaScript interface methods (exposed to WebView)
--keepclassmembers class com.murari.careerpolitics.util.AndroidWebViewBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
+# The JS bridge uses WebView message listeners (WebViewManager), not @JavascriptInterface methods, so no bridge
+# classes need keeping; android.webkit is part of the platform, never shrunk.
 
-# Keep all classes with JavascriptInterface annotations
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
-# Keep WebView related classes
--keep public class android.webkit.WebView
--keepclassmembers class android.webkit.WebView {
-    <methods>;
-}
-
-# Media3, Firebase / Play services and OkHttp ship their own R8 rules; the app's own classes need none
+# Media3, Firebase / Play services, Play Billing and OkHttp ship their own R8 rules; the app's own classes need none
 # (no reflection), so nothing else is kept whole here.
 
 # ============================================================================
@@ -93,8 +77,7 @@
 # ============================================================================
 # Kotlin Specific
 # ============================================================================
-# Keep Kotlin metadata for reflection
--keep class kotlin.Metadata { *; }
+# No kotlin.Metadata keep: nothing uses Kotlin reflection, and keeping it kept every class's metadata.
 
 # Keep Kotlin coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
@@ -110,12 +93,6 @@
 -dontwarn okio.**
 
 # ============================================================================
-# Configuration Object - Keep for BuildConfig access
-# ============================================================================
--keep class com.murari.careerpolitics.BuildConfig { *; }
--keep class com.murari.careerpolitics.config.AppConfig { *; }
-
-# ============================================================================
 # Additional Warnings to Ignore
 # ============================================================================
 -dontwarn org.conscrypt.**
@@ -123,3 +100,6 @@
 -dontwarn org.openjsse.**
 -dontwarn javax.annotation.**
 -dontwarn edu.umd.cs.findbugs.annotations.**
+
+# Play in-app review (review-ktx) refers to a Play services annotation that isn't in the app; annotation only
+-dontwarn com.google.android.gms.common.annotation.NoNullnessRewrite

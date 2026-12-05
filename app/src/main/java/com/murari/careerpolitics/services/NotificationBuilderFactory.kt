@@ -32,13 +32,15 @@ class NotificationBuilderFactory(
      */
     fun createBuilder(data: NotificationData, notificationId: Int, previous: Notification?): NotificationCompat.Builder {
         val channelId = channelManager.getChannelIdForCategory(data.category)
+        // When it was sent, not when it arrived (a phone that was off gets it late); never in the future
+        val sentAt = minOf(data.sentAt ?: Long.MAX_VALUE, System.currentTimeMillis())
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(data.title)
             .setContentText(data.body)
             .setAutoCancel(true)
-            .setWhen(System.currentTimeMillis())
+            .setWhen(sentAt)
             .setShowWhen(true)
             // All push notifications form one bundle (NotificationGroupManager's summary)
             .setGroup(NotificationGroupManager.GROUP_KEY)
@@ -56,7 +58,7 @@ class NotificationBuilderFactory(
         val actor = data.actor
         val picture = data.imageUrl?.let { RemoteImages.load(it, PICTURE_SIZE_PX) }
         if (actor != null && data.category in CONVERSATION_CATEGORIES) {
-            applyConversationStyle(builder, data, actor, avatar, previous)
+            applyConversationStyle(builder, data, actor, avatar, previous, sentAt)
         } else if (picture != null) {
             // A new post with its cover image: the picture when expanded, the title as text
             builder.setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture).setSummaryText(data.body))
@@ -128,7 +130,8 @@ class NotificationBuilderFactory(
         data: NotificationData,
         actor: Actor,
         avatar: Bitmap?,
-        previous: Notification?
+        previous: Notification?,
+        sentAt: Long
     ) {
         val sender = Person.Builder()
             .setName(actor.name.ifBlank { actor.username })
@@ -142,7 +145,7 @@ class NotificationBuilderFactory(
             ?: NotificationCompat.MessagingStyle(self)
         style.setConversationTitle(conversationTitle)
             .setGroupConversation(true)
-            .addMessage(data.body, System.currentTimeMillis(), sender)
+            .addMessage(data.body, sentAt, sender)
         // The latest few messages; the rest are on the page
         while (style.messages.size > MAX_MESSAGES) style.messages.removeAt(0)
         builder.setStyle(style)

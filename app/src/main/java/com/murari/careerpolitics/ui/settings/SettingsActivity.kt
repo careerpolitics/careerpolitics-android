@@ -48,6 +48,11 @@ class SettingsActivity : AppCompatActivity() {
                     },
                     initialUsageStatistics = AppPreferences.usageStatistics(this),
                     onUsageStatisticsChange = { Analytics.setEnabled(this, it) },
+                    initialNativeLists = AppPreferences.nativeLists(this),
+                    onNativeListsChange = {
+                        AppPreferences.setNativeLists(this, it)
+                        Analytics.setNativeLists(it)
+                    },
                     onBack = ::finish
                 )
             }
