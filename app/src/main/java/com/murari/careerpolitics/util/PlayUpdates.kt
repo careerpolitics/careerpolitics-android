@@ -31,7 +31,7 @@ class PlayUpdates(
     private val onDownloaded: () -> Unit
 ) {
 
-    private val manager = AppUpdateManagerFactory.create(activity)
+    private val manager by lazy {AppUpdateManagerFactory.create(activity)}
 
     // Declined or failed: offered again on a later day (flexible) or the next start (immediate)
     private val launcher = activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
