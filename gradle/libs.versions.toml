@@ -21,7 +21,7 @@ media3 = "1.11.1"
 webkit = "1.18.0"
 swiperefreshlayout = "1.2.0"
 # Must equal the Kotlin version built into AGP (AGP 9.5 → 2.2.10) for the Compose compiler plugin
-kotlin = "2.2.10"
+kotlin = "2.5.0"
 composeBom = "2026.09.00"
 credentials = "1.5.0"
 googleid = "1.1.1"
